@@ -1,3 +1,5 @@
+package com.judgeapp;
+
 import com.judgeapp.db.DatabaseManager;
 
 public class DbSmokeTest {

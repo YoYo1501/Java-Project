@@ -22,23 +22,40 @@ public class OCRManager {
     }
 
     /**
-     * Tìm thư mục tessdata
+     * Tìm thư mục tessdata từ resources
      */
     private static String findTessdataPath() {
-        // Cách 1: Tìm từ working directory hiện tại
+        // Cách 1: Tìm từ resources (sau khi Maven build)
+        try {
+            String classesPath = OCRManager.class.getProtectionDomain().getCodeSource().getLocation().getPath();
+            File tessdataInResources = new File(classesPath, "tessdata");
+            if (tessdataInResources.exists() && tessdataInResources.isDirectory()) {
+                return tessdataInResources.getAbsolutePath();
+            }
+        } catch (Exception e) {
+            // Continue to next approach
+        }
+        
+        // Cách 2: Tìm từ src/main/resources/tessdata (khi chạy từ IDE)
+        File tessdataInSrc = new File("src/main/resources/tessdata");
+        if (tessdataInSrc.exists() && tessdataInSrc.isDirectory()) {
+            return tessdataInSrc.getAbsolutePath();
+        }
+        
+        // Cách 3: Tìm từ working directory hiện tại
         File tessdataRelative = new File("tessdata");
         if (tessdataRelative.exists() && tessdataRelative.isDirectory()) {
             return tessdataRelative.getAbsolutePath();
         }
         
-        // Cách 2: Tìm từ project root
+        // Cách 4: Tìm từ project root
         String projectRoot = System.getProperty("user.dir");
         File tessdataInRoot = new File(projectRoot, "tessdata");
         if (tessdataInRoot.exists() && tessdataInRoot.isDirectory()) {
             return tessdataInRoot.getAbsolutePath();
         }
         
-        // Cách 3: Dùng C:\Program Files\Tesseract-OCR\tessdata (nếu cài system-wide)
+        // Cách 5: Dùng C:\Program Files\Tesseract-OCR\tessdata (nếu cài system-wide)
         File systemTessdata = new File("C:\\Program Files\\Tesseract-OCR\\tessdata");
         if (systemTessdata.exists() && systemTessdata.isDirectory()) {
             return systemTessdata.getAbsolutePath();
@@ -47,8 +64,11 @@ public class OCRManager {
         // Nếu không tìm thấy, throw error
         throw new RuntimeException(
             "❌ Không tìm thấy thư mục tessdata!\n" +
-            "Vui lòng tạo thư mục: " + tessdataRelative.getAbsolutePath() + "\n" +
-            "Và copy các file .traineddata vào đó"
+            "Các vị trí tìm kiếm:\n" +
+            "  1. target/classes/tessdata (sau khi Maven build)\n" +
+            "  2. src/main/resources/tessdata\n" +
+            "  3. tessdata/ (working directory)\n" +
+            "  4. C:\\Program Files\\Tesseract-OCR\\tessdata (system-wide)"
         );
     }
 

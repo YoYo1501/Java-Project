@@ -43,11 +43,6 @@ import com.judgeapp.judge.Judge;
 import com.judgeapp.ocr.OCRManager;
 import com.google.gson.*;
 
-// PDF support
-import org.apache.pdfbox.Loader;
-import org.apache.pdfbox.pdmodel.PDDocument;
-import org.apache.pdfbox.text.PDFTextStripper;
-
 public class MainApp extends JFrame {
 
     // Theme
@@ -1987,12 +1982,8 @@ public class MainApp extends JFrame {
                         text = OCRManager.readImageText(imagePath[0]);
                         fileType = "OCR";
                     } else if (isPDF) {
-                        // Đọc PDF bằng PDFBox
-                        File pdfFile = new File(imagePath[0]);
-                        try (PDDocument document = Loader.loadPDF(pdfFile)) {
-                            PDFTextStripper stripper = new PDFTextStripper();
-                            text = stripper.getText(document);
-                        }
+                        // PDF support disabled - PDFBox not available
+                        text = "";
                         fileType = "PDF";
                     } else {
                         text = new String(Files.readAllBytes(new File(imagePath[0]).toPath()), "UTF-8");
