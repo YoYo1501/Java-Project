@@ -1,12 +1,15 @@
 package com.judgeapp;
 
 import java.awt.BorderLayout;
+import java.awt.BasicStroke;
+import java.awt.CardLayout;
 import java.awt.Color;
 import java.awt.Component;
 import java.awt.Cursor;
 import java.awt.Dimension;
 import java.awt.FlowLayout;
 import java.awt.Font;
+import java.awt.GradientPaint;
 import java.awt.Graphics;
 import java.awt.Graphics2D;
 import java.awt.GridBagConstraints;
@@ -14,6 +17,7 @@ import java.awt.GridBagLayout;
 import java.awt.GridLayout;
 import java.awt.Insets;
 import java.awt.LayoutManager;
+import java.awt.Polygon;
 import java.awt.Rectangle;
 import java.awt.RenderingHints;
 import java.awt.event.ComponentAdapter;
@@ -24,9 +28,12 @@ import java.io.File;
 import java.nio.file.Files;
 import java.util.ArrayList;
 import java.util.List;
+import java.util.regex.Pattern;
 
 import javax.swing.*;
 import javax.swing.border.*;
+import javax.swing.event.DocumentEvent;
+import javax.swing.event.DocumentListener;
 import javax.swing.plaf.basic.BasicButtonUI;
 import javax.swing.table.*;
 
@@ -61,27 +68,55 @@ public class MainApp extends JFrame {
 
     private JTable problemTable;
     private DefaultTableModel problemModel;
+    private TableRowSorter<DefaultTableModel> problemSorter;
+    private JTextField problemSearchField;
+    private JComboBox<String> difficultyFilter;
+    private JComboBox<String> statusFilter;
+    private JLabel statTotalProblems;
+    private JLabel statTotalTestcases;
+    private JLabel statHardProblems;
+    private JLabel statSystemStatus;
+    private JLabel headerTitleLabel;
+    private JLabel headerSubtitleLabel;
+    private CardLayout contentLayout;
+    private JPanel contentCards;
+    private final List<JButton> navButtons = new ArrayList<>();
+    private final List<JButton> sectionTabButtons = new ArrayList<>();
+    private JComboBox<String> problemPageSizeCombo;
+    private JPanel problemPagesPanel;
+    private RowFilter<DefaultTableModel, Integer> problemBaseFilter;
+    private int problemCurrentPage = 1;
+    private int problemPageSize = 10;
 
     public MainApp() {
         setTitle("Judge App - Online Judge System");
-        setSize(1240, 780);
-        setMinimumSize(new Dimension(1120, 720));
+        setSize(1536, 820);
+        setMinimumSize(new Dimension(1280, 720));
         setDefaultCloseOperation(EXIT_ON_CLOSE);
         getContentPane().setBackground(BG);
 
-        JTabbedPane tabs = new JTabbedPane();
-        styleTabs(tabs);
-        tabs.addTab("  Danh sách đề  ", buildProblemListPanel());
-        tabs.addTab("  Thêm đề  ", buildAddProblemPanel());
-        tabs.addTab("  Độ mạnh test case  ", buildStressPanel());
+        contentLayout = new CardLayout();
+        contentCards = new JPanel(contentLayout);
+        contentCards.setBackground(BG);
+        contentCards.add(buildProblemListPanel(), "problems");
+        contentCards.add(buildAddProblemPanel(), "add");
+        contentCards.add(buildStressPanel(), "stress");
 
         JPanel root = new JPanel(new BorderLayout());
         root.setBackground(BG);
-        root.add(buildAppHeader(), BorderLayout.NORTH);
-        root.add(tabs, BorderLayout.CENTER);
+
+        JPanel workspace = new JPanel(new BorderLayout());
+        workspace.setBackground(BG);
+        workspace.add(buildTopBar(), BorderLayout.NORTH);
+        workspace.add(contentCards, BorderLayout.CENTER);
+
+        root.add(buildSidebar(), BorderLayout.WEST);
+        root.add(workspace, BorderLayout.CENTER);
+
         setContentPane(root);
         setLocationRelativeTo(null);
         setVisible(true);
+        showPage("add", "Thêm đề bài mới", "Nhập nội dung, ảnh đề, và testcase tùy chọn");
         refreshProblemTable();
     }
 
@@ -111,6 +146,291 @@ public class MainApp extends JFrame {
             g2.drawRoundRect(0, 0, getWidth() - 1, getHeight() - 1, radius, radius);
             g2.dispose();
             super.paintComponent(g);
+        }
+    }
+
+    private enum IconType {
+        MENU, LIST, PLUS_CIRCLE, BARS, DOC, CODE, STAR, SHIELD, EYE, EDIT, TRASH, FOLDER,
+        REFRESH, INFO, FLASK, IMAGE, SPARKLE, SAVE
+    }
+
+    private static class LineIcon implements Icon {
+        private final IconType type;
+        private final int size;
+        private final Color color;
+
+        LineIcon(IconType type, int size, Color color) {
+            this.type = type;
+            this.size = size;
+            this.color = color;
+        }
+
+        @Override
+        public int getIconWidth() {
+            return size;
+        }
+
+        @Override
+        public int getIconHeight() {
+            return size;
+        }
+
+        @Override
+        public void paintIcon(Component c, Graphics g, int x, int y) {
+            Graphics2D g2 = (Graphics2D) g.create();
+            g2.setRenderingHint(RenderingHints.KEY_ANTIALIASING, RenderingHints.VALUE_ANTIALIAS_ON);
+            g2.translate(x, y);
+            g2.setColor(color);
+            g2.setStroke(new BasicStroke(Math.max(1.8f, size / 12f), BasicStroke.CAP_ROUND, BasicStroke.JOIN_ROUND));
+
+            switch (type) {
+                case MENU -> {
+                    line(g2, 6, 8, 18, 8);
+                    line(g2, 6, 12, 18, 12);
+                    line(g2, 6, 16, 18, 16);
+                }
+                case LIST -> {
+                    g2.drawRoundRect(s(5), s(4), s(14), s(16), s(2), s(2));
+                    line(g2, 9, 8, 16, 8);
+                    line(g2, 9, 12, 16, 12);
+                    line(g2, 9, 16, 14, 16);
+                    line(g2, 7, 8, 7, 8);
+                    line(g2, 7, 12, 7, 12);
+                    line(g2, 7, 16, 7, 16);
+                }
+                case PLUS_CIRCLE -> {
+                    g2.drawOval(s(4), s(4), s(16), s(16));
+                    line(g2, 12, 8, 12, 16);
+                    line(g2, 8, 12, 16, 12);
+                }
+                case BARS -> {
+                    line(g2, 6, 18, 6, 12);
+                    line(g2, 12, 18, 12, 7);
+                    line(g2, 18, 18, 18, 10);
+                    line(g2, 4, 19, 20, 19);
+                }
+                case DOC -> {
+                    g2.drawRoundRect(s(6), s(4), s(12), s(16), s(2), s(2));
+                    line(g2, 9, 9, 15, 9);
+                    line(g2, 9, 13, 15, 13);
+                    line(g2, 9, 17, 13, 17);
+                }
+                case CODE -> {
+                    line(g2, 9, 7, 4, 12);
+                    line(g2, 4, 12, 9, 17);
+                    line(g2, 15, 7, 20, 12);
+                    line(g2, 20, 12, 15, 17);
+                    line(g2, 13, 18, 16, 6);
+                }
+                case STAR -> drawStar(g2);
+                case SHIELD -> {
+                    Polygon p = new Polygon();
+                    p.addPoint(s(12), s(4));
+                    p.addPoint(s(19), s(7));
+                    p.addPoint(s(18), s(15));
+                    p.addPoint(s(12), s(20));
+                    p.addPoint(s(6), s(15));
+                    p.addPoint(s(5), s(7));
+                    g2.drawPolygon(p);
+                    line(g2, 9, 12, 11, 14);
+                    line(g2, 11, 14, 15, 10);
+                }
+                case EYE -> {
+                    g2.drawOval(s(5), s(8), s(14), s(8));
+                    g2.fillOval(s(10), s(10), s(4), s(4));
+                }
+                case EDIT -> {
+                    line(g2, 7, 17, 17, 7);
+                    line(g2, 15, 5, 19, 9);
+                    line(g2, 5, 19, 9, 18);
+                }
+                case TRASH -> {
+                    line(g2, 8, 7, 16, 7);
+                    line(g2, 10, 5, 14, 5);
+                    g2.drawRoundRect(s(8), s(9), s(8), s(10), s(2), s(2));
+                    line(g2, 11, 11, 11, 17);
+                    line(g2, 14, 11, 14, 17);
+                }
+                case FOLDER -> {
+                    Polygon p = new Polygon();
+                    p.addPoint(s(4), s(8));
+                    p.addPoint(s(10), s(8));
+                    p.addPoint(s(12), s(10));
+                    p.addPoint(s(20), s(10));
+                    p.addPoint(s(20), s(18));
+                    p.addPoint(s(4), s(18));
+                    g2.drawPolygon(p);
+                }
+                case REFRESH -> {
+                    g2.drawArc(s(5), s(5), s(14), s(14), 35, 280);
+                    line(g2, 18, 6, 18, 11);
+                    line(g2, 18, 6, 14, 6);
+                }
+                case INFO -> {
+                    g2.drawOval(s(5), s(5), s(14), s(14));
+                    line(g2, 12, 11, 12, 16);
+                    g2.fillOval(s(11), s(8), s(2), s(2));
+                }
+                case FLASK -> {
+                    line(g2, 10, 5, 14, 5);
+                    line(g2, 12, 5, 12, 10);
+                    line(g2, 8, 19, 16, 19);
+                    line(g2, 12, 10, 7, 19);
+                    line(g2, 12, 10, 17, 19);
+                    line(g2, 9, 15, 15, 15);
+                }
+                case IMAGE -> {
+                    g2.drawRoundRect(s(5), s(6), s(14), s(12), s(2), s(2));
+                    g2.fillOval(s(8), s(9), s(2), s(2));
+                    line(g2, 7, 17, 11, 13);
+                    line(g2, 11, 13, 14, 16);
+                    line(g2, 14, 16, 17, 12);
+                }
+                case SPARKLE -> {
+                    line(g2, 12, 5, 12, 11);
+                    line(g2, 12, 13, 12, 19);
+                    line(g2, 5, 12, 11, 12);
+                    line(g2, 13, 12, 19, 12);
+                    line(g2, 17, 5, 17, 8);
+                    line(g2, 15.5, 6.5, 18.5, 6.5);
+                }
+                case SAVE -> {
+                    g2.drawRoundRect(s(6), s(5), s(12), s(14), s(2), s(2));
+                    line(g2, 9, 5, 15, 5);
+                    line(g2, 9, 15, 15, 15);
+                    g2.drawRoundRect(s(9), s(12), s(6), s(5), s(1), s(1));
+                }
+            }
+            g2.dispose();
+        }
+
+        private int s(double value) {
+            return (int) Math.round(value * size / 24.0);
+        }
+
+        private void line(Graphics2D g2, double x1, double y1, double x2, double y2) {
+            g2.drawLine(s(x1), s(y1), s(x2), s(y2));
+        }
+
+        private void drawStar(Graphics2D g2) {
+            Polygon p = new Polygon();
+            double cx = size / 2.0;
+            double cy = size / 2.0;
+            double outer = size * 0.36;
+            double inner = size * 0.16;
+            for (int i = 0; i < 10; i++) {
+                double angle = -Math.PI / 2 + i * Math.PI / 5;
+                double radius = i % 2 == 0 ? outer : inner;
+                p.addPoint((int) Math.round(cx + Math.cos(angle) * radius),
+                    (int) Math.round(cy + Math.sin(angle) * radius));
+            }
+            g2.drawPolygon(p);
+        }
+    }
+
+    private static class SidebarPanel extends JPanel {
+        SidebarPanel(LayoutManager layout) {
+            super(layout);
+            setOpaque(false);
+        }
+
+        @Override
+        protected void paintComponent(Graphics g) {
+            Graphics2D g2 = (Graphics2D) g.create();
+            g2.setRenderingHint(RenderingHints.KEY_ANTIALIASING, RenderingHints.VALUE_ANTIALIAS_ON);
+            GradientPaint paint = new GradientPaint(0, 0, new Color(36, 53, 202),
+                getWidth(), getHeight(), new Color(20, 24, 128));
+            g2.setPaint(paint);
+            g2.fillRect(0, 0, getWidth(), getHeight());
+            g2.setColor(new Color(255, 255, 255, 22));
+            g2.fillOval(-70, -70, 180, 180);
+            g2.fillOval(getWidth() - 78, getHeight() - 170, 180, 180);
+            g2.dispose();
+            super.paintComponent(g);
+        }
+    }
+
+    private static class ProblemTitle {
+        final String title;
+        final String subtitle;
+
+        ProblemTitle(String title, String subtitle) {
+            this.title = title == null ? "" : title;
+            this.subtitle = subtitle == null ? "" : subtitle;
+        }
+
+        @Override
+        public String toString() {
+            return title + " " + subtitle;
+        }
+    }
+
+    private static class TitleRenderer extends DefaultTableCellRenderer {
+        @Override
+        public Component getTableCellRendererComponent(JTable table, Object value, boolean isSelected,
+                boolean hasFocus, int row, int column) {
+            JLabel label = (JLabel) super.getTableCellRendererComponent(table, "", isSelected, hasFocus, row, column);
+            ProblemTitle cell = value instanceof ProblemTitle pt ? pt : new ProblemTitle(String.valueOf(value), "");
+            label.setText("<html><b>" + html(cell.title) + "</b><br><span style='color:#64748b;font-size:10px;'>"
+                + html(cell.subtitle) + "</span></html>");
+            label.setBorder(BorderFactory.createEmptyBorder(0, 10, 0, 10));
+            return label;
+        }
+    }
+
+    private static class PillRenderer implements TableCellRenderer {
+        @Override
+        public Component getTableCellRendererComponent(JTable table, Object value, boolean isSelected,
+                boolean hasFocus, int row, int column) {
+            String text = value == null ? "" : value.toString();
+            JPanel panel = new JPanel(new GridBagLayout());
+            panel.setOpaque(true);
+            panel.setBackground(isSelected ? table.getSelectionBackground() : table.getBackground());
+
+            JPanel pill = new SurfacePanel(new BorderLayout(), pillBackground(text), pillBackground(text), 16);
+            pill.setBorder(BorderFactory.createEmptyBorder(5, 12, 5, 12));
+            JLabel label = new JLabel(text, SwingConstants.CENTER);
+            label.setFont(new Font("Segoe UI", Font.BOLD, 12));
+            label.setForeground(pillForeground(text));
+            pill.add(label, BorderLayout.CENTER);
+            panel.add(pill);
+            return panel;
+        }
+
+        private static Color pillForeground(String text) {
+            if (text.contains("Khó")) return new Color(225, 29, 72);
+            if (text.contains("Trung")) return new Color(217, 119, 6);
+            if (text.contains("Hoạt")) return new Color(22, 163, 74);
+            return new Color(22, 163, 74);
+        }
+
+        private static Color pillBackground(String text) {
+            if (text.contains("Khó")) return new Color(255, 228, 230);
+            if (text.contains("Trung")) return new Color(255, 247, 237);
+            if (text.contains("Hoạt")) return new Color(220, 252, 231);
+            return new Color(220, 252, 231);
+        }
+    }
+
+    private static class ActionRenderer extends DefaultTableCellRenderer {
+        @Override
+        public Component getTableCellRendererComponent(JTable table, Object value, boolean isSelected,
+                boolean hasFocus, int row, int column) {
+            JPanel panel = new JPanel(new FlowLayout(FlowLayout.CENTER, 8, 0));
+            panel.setOpaque(true);
+            panel.setBackground(isSelected ? table.getSelectionBackground() : table.getBackground());
+            panel.add(actionChip(IconType.EYE, new Color(37, 99, 235), new Color(239, 246, 255)));
+            panel.add(actionChip(IconType.EDIT, new Color(234, 88, 12), new Color(255, 247, 237)));
+            panel.add(actionChip(IconType.TRASH, new Color(225, 29, 72), new Color(255, 241, 242)));
+            return panel;
+        }
+
+        private Component actionChip(IconType iconType, Color fg, Color bg) {
+            JPanel chip = new SurfacePanel(new BorderLayout(), bg, new Color(226, 232, 240), 8);
+            chip.setPreferredSize(new Dimension(36, 36));
+            JLabel label = new JLabel(new LineIcon(iconType, 17, fg));
+            chip.add(label, BorderLayout.CENTER);
+            return chip;
         }
     }
 
@@ -147,6 +467,376 @@ public class MainApp extends JFrame {
         );
     }
 
+    private static String html(String text) {
+        if (text == null) return "";
+        return text
+            .replace("&", "&amp;")
+            .replace("<", "&lt;")
+            .replace(">", "&gt;")
+            .replace("\"", "&quot;");
+    }
+
+    private JPanel buildAppShellHeader() {
+        JPanel header = new JPanel(new BorderLayout());
+        header.setBackground(PANEL);
+        header.setPreferredSize(new Dimension(0, 92));
+        header.setBorder(BorderFactory.createCompoundBorder(
+            BorderFactory.createMatteBorder(0, 0, 1, 0, BORDER),
+            BorderFactory.createEmptyBorder(18, 24, 18, 24)
+        ));
+
+        JPanel brand = new JPanel(new BorderLayout(16, 0));
+        brand.setOpaque(false);
+        JLabel logo = new JLabel("</>", SwingConstants.CENTER);
+        logo.setForeground(Color.WHITE);
+        logo.setFont(new Font("Consolas", Font.BOLD, 24));
+        logo.setPreferredSize(new Dimension(48, 48));
+        logo.setOpaque(true);
+        logo.setBackground(new Color(99, 70, 230));
+        logo.setBorder(new RoundedBorder(new Color(99, 70, 230), 12));
+
+        JPanel text = new JPanel(new GridLayout(2, 1, 0, 2));
+        text.setOpaque(false);
+        JLabel name = new JLabel("Judge App");
+        name.setForeground(TEXT);
+        name.setFont(new Font("Segoe UI", Font.BOLD, 22));
+        JLabel subtitle = new JLabel("Online Judge System");
+        subtitle.setForeground(MUTED);
+        subtitle.setFont(new Font("Segoe UI", Font.PLAIN, 13));
+        text.add(name);
+        text.add(subtitle);
+        brand.add(logo, BorderLayout.WEST);
+        brand.add(text, BorderLayout.CENTER);
+
+        header.add(brand, BorderLayout.WEST);
+        return header;
+    }
+
+    private JPanel buildContentShell() {
+        JPanel shell = new JPanel(new BorderLayout());
+        shell.setBackground(BG);
+        shell.add(buildSectionTabs(), BorderLayout.NORTH);
+        shell.add(contentCards, BorderLayout.CENTER);
+        return shell;
+    }
+
+    private JPanel buildSectionTabs() {
+        JPanel tabs = new JPanel(new FlowLayout(FlowLayout.LEFT, 0, 0));
+        tabs.setBackground(PANEL);
+        tabs.setBorder(BorderFactory.createCompoundBorder(
+            BorderFactory.createMatteBorder(0, 0, 1, 0, BORDER),
+            BorderFactory.createEmptyBorder(0, 52, 0, 0)
+        ));
+        tabs.setPreferredSize(new Dimension(0, 64));
+        tabs.add(makeSectionTab("Danh sách đề", "problems", "Danh sách đề thi",
+            "Quản lý và theo dõi các đề bài trong hệ thống"));
+        tabs.add(sectionDivider());
+        tabs.add(makeSectionTab("Thêm đề", "add", "Thêm đề bài mới",
+            "Nhập nội dung, ảnh đề, và testcase tùy chọn"));
+        tabs.add(sectionDivider());
+        tabs.add(makeSectionTab("Độ mạnh test case", "stress", "Kiểm tra test case",
+            "Kiểm tra độ mạnh của testcase"));
+        return tabs;
+    }
+
+    private JButton makeSectionTab(String text, String page, String title, String subtitle) {
+        JButton btn = new JButton(text);
+        btn.setUI(new BasicButtonUI());
+        btn.setPreferredSize(new Dimension(text.length() > 12 ? 156 : 126, 64));
+        btn.setFont(new Font("Segoe UI", Font.BOLD, 14));
+        btn.setFocusPainted(false);
+        btn.setCursor(Cursor.getPredefinedCursor(Cursor.HAND_CURSOR));
+        btn.setOpaque(true);
+        btn.setBackground(PANEL);
+        btn.setBorder(BorderFactory.createMatteBorder(0, 0, 2, 0, PANEL));
+        btn.putClientProperty("page", page);
+        btn.addActionListener(e -> showPage(page, title, subtitle, false));
+        sectionTabButtons.add(btn);
+        return btn;
+    }
+
+    private Component sectionDivider() {
+        JSeparator separator = new JSeparator(SwingConstants.VERTICAL);
+        separator.setForeground(BORDER);
+        separator.setPreferredSize(new Dimension(1, 22));
+        JPanel wrap = new JPanel(new GridBagLayout());
+        wrap.setOpaque(false);
+        wrap.setPreferredSize(new Dimension(18, 64));
+        wrap.add(separator);
+        return wrap;
+    }
+
+    private JPanel buildSidebar() {
+        JPanel sidebar = new SidebarPanel(new BorderLayout());
+        sidebar.setPreferredSize(new Dimension(240, 0));
+        sidebar.setBorder(BorderFactory.createEmptyBorder(34, 20, 22, 20));
+
+        JPanel top = new JPanel();
+        top.setLayout(new BoxLayout(top, BoxLayout.Y_AXIS));
+        top.setOpaque(false);
+
+        JPanel brand = new JPanel(new BorderLayout(0, 16));
+        brand.setOpaque(false);
+        brand.setAlignmentX(Component.LEFT_ALIGNMENT);
+
+        JLabel logo = new JLabel("</>", SwingConstants.CENTER);
+        logo.setForeground(new Color(42, 82, 255));
+        logo.setFont(new Font("Consolas", Font.BOLD, 24));
+        logo.setPreferredSize(new Dimension(54, 54));
+        logo.setOpaque(true);
+        logo.setBackground(Color.WHITE);
+        logo.setBorder(new RoundedBorder(new Color(111, 141, 255), 12));
+
+        JLabel title = new JLabel("Judge App");
+        title.setForeground(Color.WHITE);
+        title.setFont(new Font("Segoe UI", Font.BOLD, 24));
+        JLabel subtitle = new JLabel("Online Judge System");
+        subtitle.setForeground(new Color(224, 231, 255));
+        subtitle.setFont(new Font("Segoe UI", Font.PLAIN, 14));
+        JPanel text = new JPanel(new GridLayout(2, 1, 0, 2));
+        text.setOpaque(false);
+        text.add(title);
+        text.add(subtitle);
+
+        JPanel logoWrap = new JPanel(new FlowLayout(FlowLayout.LEFT, 0, 0));
+        logoWrap.setOpaque(false);
+        logoWrap.add(logo);
+        brand.add(logoWrap, BorderLayout.NORTH);
+        brand.add(text, BorderLayout.CENTER);
+        top.add(brand);
+        top.add(Box.createVerticalStrut(18));
+        JSeparator brandLine = new JSeparator();
+        brandLine.setForeground(new Color(255, 255, 255, 28));
+        brandLine.setMaximumSize(new Dimension(Integer.MAX_VALUE, 1));
+        top.add(brandLine);
+        top.add(Box.createVerticalStrut(14));
+
+        JPanel nav = new JPanel();
+        nav.setLayout(new BoxLayout(nav, BoxLayout.Y_AXIS));
+        nav.setOpaque(false);
+        nav.setAlignmentX(Component.LEFT_ALIGNMENT);
+        nav.add(makeNavButton(IconType.LIST, "Danh sách đề", "problems", "Danh sách đề thi",
+            "Quản lý và theo dõi các đề bài trong hệ thống"));
+        nav.add(Box.createVerticalStrut(8));
+        nav.add(makeNavButton(IconType.PLUS_CIRCLE, "Thêm đề mới", "add", "Thêm đề bài mới",
+            "Nhập nội dung, ảnh đề, và testcase tùy chọn"));
+        nav.add(Box.createVerticalStrut(8));
+        nav.add(makeNavButton(IconType.BARS, "Độ mạnh test case", "stress", "Kiểm tra test case",
+            "Kiểm tra độ mạnh của testcase bằng code AC, WA và TLE"));
+        top.add(nav);
+
+        sidebar.add(top, BorderLayout.NORTH);
+        JPanel versionCard = new SurfacePanel(new BorderLayout(10, 0),
+            new Color(255, 255, 255, 28), new Color(255, 255, 255, 35), 8);
+        versionCard.setBorder(BorderFactory.createEmptyBorder(13, 16, 13, 16));
+        JLabel version = new JLabel("Phiên bản: 1.0.0");
+        version.setIcon(new LineIcon(IconType.DOC, 18, Color.WHITE));
+        version.setIconTextGap(10);
+        version.setForeground(Color.WHITE);
+        version.setFont(new Font("Segoe UI", Font.BOLD, 13));
+        versionCard.add(version, BorderLayout.CENTER);
+        sidebar.add(versionCard, BorderLayout.SOUTH);
+        return sidebar;
+    }
+
+    private Component separator() {
+        JSeparator sep = new JSeparator();
+        sep.setForeground(new Color(255, 255, 255, 38));
+        sep.setPreferredSize(new Dimension(1, 1));
+        return sep;
+    }
+
+    private JButton makeNavButton(IconType icon, String text, String page, String title, String subtitle) {
+        JButton btn = new JButton(text, new LineIcon(icon, 20, Color.WHITE));
+        btn.setUI(new BasicButtonUI());
+        btn.setHorizontalAlignment(SwingConstants.LEFT);
+        btn.setIconTextGap(13);
+        btn.setFont(new Font("Segoe UI", Font.PLAIN, 15));
+        btn.setForeground(Color.WHITE);
+        btn.setBorder(BorderFactory.createEmptyBorder(11, 13, 11, 13));
+        btn.setPreferredSize(new Dimension(200, 48));
+        btn.setMaximumSize(new Dimension(Integer.MAX_VALUE, 48));
+        btn.setFocusPainted(false);
+        btn.setCursor(Cursor.getPredefinedCursor(Cursor.HAND_CURSOR));
+        btn.putClientProperty("page", page);
+        btn.setOpaque(false);
+        btn.setContentAreaFilled(false);
+        btn.addActionListener(e -> showPage(page, title, subtitle));
+        btn.addMouseListener(new MouseAdapter() {
+            @Override
+            public void mouseEntered(MouseEvent e) {
+                if (!Boolean.TRUE.equals(btn.getClientProperty("active"))) {
+                    btn.setOpaque(true);
+                    btn.setContentAreaFilled(true);
+                    btn.setBackground(new Color(255, 255, 255, 24));
+                }
+            }
+
+            @Override
+            public void mouseExited(MouseEvent e) {
+                if (!Boolean.TRUE.equals(btn.getClientProperty("active"))) {
+                    btn.setOpaque(false);
+                    btn.setContentAreaFilled(false);
+                }
+            }
+        });
+        navButtons.add(btn);
+        return btn;
+    }
+
+    private void showPage(String page, String title, String subtitle) {
+        showPage(page, title, subtitle, true);
+    }
+
+    private void showPage(String page, String title, String subtitle, boolean updateSidebar) {
+        if (contentLayout != null && contentCards != null) {
+            contentLayout.show(contentCards, page);
+        }
+        if (headerTitleLabel != null) headerTitleLabel.setText(title);
+        if (headerSubtitleLabel != null) headerSubtitleLabel.setText(subtitle);
+
+        if (updateSidebar) {
+            for (JButton btn : navButtons) {
+                boolean active = page.equals(btn.getClientProperty("page"));
+                btn.putClientProperty("active", active);
+                btn.setOpaque(active);
+                btn.setContentAreaFilled(active);
+                btn.setBackground(active ? new Color(74, 108, 255) : new Color(255, 255, 255, 0));
+                btn.setForeground(active ? Color.WHITE : new Color(238, 242, 255));
+                btn.setFont(new Font("Segoe UI", active ? Font.BOLD : Font.PLAIN, 15));
+            }
+        }
+        for (JButton btn : sectionTabButtons) {
+            boolean active = page.equals(btn.getClientProperty("page"));
+            btn.setForeground(active ? new Color(93, 63, 230) : TEXT);
+            btn.setBackground(PANEL);
+            btn.setBorder(BorderFactory.createMatteBorder(0, 0, 2, 0,
+                active ? new Color(93, 63, 230) : PANEL));
+        }
+        if ("problems".equals(page) && problemModel != null) {
+            refreshProblemTable();
+        }
+    }
+
+    private JPanel buildTopBar() {
+        JPanel header = new JPanel(new BorderLayout(18, 0));
+        header.setBackground(PANEL);
+        header.setPreferredSize(new Dimension(0, 108));
+        header.setBorder(BorderFactory.createCompoundBorder(
+            BorderFactory.createMatteBorder(0, 0, 1, 0, BORDER),
+            BorderFactory.createEmptyBorder(22, 24, 22, 28)
+        ));
+
+        JPanel titles = new JPanel(new GridLayout(2, 1, 0, 3));
+        titles.setOpaque(false);
+        headerTitleLabel = new JLabel("Danh sách đề thi");
+        headerTitleLabel.setForeground(TEXT);
+        headerTitleLabel.setFont(new Font("Segoe UI", Font.BOLD, 22));
+        headerSubtitleLabel = new JLabel("Quản lý và theo dõi các đề bài trong hệ thống");
+        headerSubtitleLabel.setForeground(new Color(100, 116, 139));
+        headerSubtitleLabel.setFont(new Font("Segoe UI", Font.PLAIN, 13));
+        titles.add(headerTitleLabel);
+        titles.add(headerSubtitleLabel);
+
+        JPanel left = new JPanel(new BorderLayout(18, 0));
+        left.setOpaque(false);
+        left.add(makeTopIconButton(IconType.MENU), BorderLayout.WEST);
+        left.add(titles, BorderLayout.CENTER);
+
+        header.add(left, BorderLayout.CENTER);
+        return header;
+    }
+
+    private JButton makeTopIconButton(IconType type) {
+        JButton btn = new JButton(new LineIcon(type, 24, new Color(30, 41, 59)));
+        btn.setUI(new BasicButtonUI());
+        btn.setPreferredSize(new Dimension(46, 46));
+        btn.setBackground(Color.WHITE);
+        btn.setBorder(new RoundedBorder(new Color(226, 232, 240), 8));
+        btn.setFocusPainted(false);
+        btn.setOpaque(true);
+        btn.setContentAreaFilled(true);
+        btn.setCursor(Cursor.getPredefinedCursor(Cursor.HAND_CURSOR));
+        return btn;
+    }
+
+    private JButton makeTopIconButton(String text) {
+        JButton btn = new JButton(text);
+        btn.setUI(new BasicButtonUI());
+        btn.setPreferredSize(new Dimension(38, 38));
+        btn.setFont(new Font("Segoe UI", Font.BOLD, 17));
+        btn.setForeground(new Color(30, 41, 59));
+        btn.setBackground(Color.WHITE);
+        btn.setBorder(new RoundedBorder(new Color(226, 232, 240), 18));
+        btn.setFocusPainted(false);
+        btn.setCursor(Cursor.getPredefinedCursor(Cursor.HAND_CURSOR));
+        return btn;
+    }
+
+    private JPanel statusBox(String icon, String title, String subtitle, Color accent) {
+        JPanel box = new SurfacePanel(new BorderLayout(9, 0), Color.WHITE, new Color(226, 232, 240), 14);
+        box.setBorder(BorderFactory.createEmptyBorder(6, 12, 6, 12));
+        JLabel iconLabel = new JLabel(icon, SwingConstants.CENTER);
+        iconLabel.setForeground(accent);
+        iconLabel.setFont(new Font("Segoe UI", Font.BOLD, 15));
+        JPanel text = new JPanel(new GridLayout(2, 1, 0, 0));
+        text.setOpaque(false);
+        JLabel name = new JLabel(title);
+        name.setForeground(TEXT);
+        name.setFont(new Font("Segoe UI", Font.BOLD, 12));
+        JLabel sub = new JLabel(subtitle);
+        sub.setForeground(MUTED);
+        sub.setFont(new Font("Segoe UI", Font.PLAIN, 12));
+        text.add(name);
+        text.add(sub);
+        box.add(iconLabel, BorderLayout.WEST);
+        box.add(text, BorderLayout.CENTER);
+        return box;
+    }
+
+    private JPanel avatarBox() {
+        JPanel box = new JPanel(new BorderLayout(9, 0));
+        box.setOpaque(false);
+        JLabel avatar = new JLabel("A", SwingConstants.CENTER);
+        avatar.setPreferredSize(new Dimension(34, 34));
+        avatar.setOpaque(true);
+        avatar.setBackground(new Color(219, 234, 254));
+        avatar.setForeground(new Color(30, 64, 175));
+        avatar.setFont(new Font("Segoe UI", Font.BOLD, 14));
+        avatar.setBorder(new RoundedBorder(new Color(191, 219, 254), 17));
+        JPanel text = new JPanel(new GridLayout(2, 1, 0, 0));
+        text.setOpaque(false);
+        JLabel name = new JLabel("Admin");
+        name.setForeground(TEXT);
+        name.setFont(new Font("Segoe UI", Font.BOLD, 13));
+        JLabel online = new JLabel("Online");
+        online.setForeground(MUTED);
+        online.setFont(new Font("Segoe UI", Font.PLAIN, 12));
+        text.add(name);
+        text.add(online);
+        box.add(avatar, BorderLayout.WEST);
+        box.add(text, BorderLayout.CENTER);
+        return box;
+    }
+
+    private JPanel buildPlaceholderPanel(String title, String subtitle) {
+        JPanel panel = new JPanel(new GridBagLayout());
+        panel.setBackground(BG);
+        panel.setBorder(BorderFactory.createEmptyBorder(24, 24, 24, 24));
+        JPanel empty = new SurfacePanel(new BorderLayout(0, 8), PANEL, BORDER, 14);
+        empty.setBorder(BorderFactory.createEmptyBorder(28, 32, 28, 32));
+        JLabel titleLabel = new JLabel(title, SwingConstants.CENTER);
+        titleLabel.setForeground(TEXT);
+        titleLabel.setFont(new Font("Segoe UI", Font.BOLD, 22));
+        JLabel subtitleLabel = new JLabel(subtitle, SwingConstants.CENTER);
+        subtitleLabel.setForeground(MUTED);
+        subtitleLabel.setFont(BODY_FONT);
+        empty.add(titleLabel, BorderLayout.NORTH);
+        empty.add(subtitleLabel, BorderLayout.CENTER);
+        panel.add(empty);
+        return panel;
+    }
+
     private JPanel buildAppHeader() {
         JPanel header = new JPanel(new BorderLayout(16, 0));
         header.setBackground(PANEL);
@@ -166,20 +856,7 @@ public class MainApp extends JFrame {
         titles.add(name);
         titles.add(subtitle);
 
-        JLabel badge = new JLabel("AI + DB", SwingConstants.CENTER);
-        badge.setForeground(ACCENT);
-        badge.setFont(new Font("Segoe UI", Font.BOLD, 13));
-        badge.setPreferredSize(new Dimension(92, 34));
-        badge.setBorder(BorderFactory.createCompoundBorder(
-            new RoundedBorder(new Color(191, 219, 254), 8),
-            BorderFactory.createEmptyBorder(7, 14, 7, 14)
-        ));
-        JPanel badgeWrap = new JPanel(new FlowLayout(FlowLayout.RIGHT, 0, 0));
-        badgeWrap.setOpaque(false);
-        badgeWrap.add(badge);
-
         header.add(titles, BorderLayout.WEST);
-        header.add(badgeWrap, BorderLayout.EAST);
         return header;
     }
 
@@ -208,11 +885,20 @@ public class MainApp extends JFrame {
     }
 
     private JButton makeBtn(String text, Color bg) {
+        return makeBtn(text, bg, null);
+    }
+
+    private JButton makeBtn(String text, Color bg, IconType iconType) {
         JButton btn = new JButton(text);
         btn.setUI(new BasicButtonUI());
         btn.setBackground(bg);
         double luma = (0.299 * bg.getRed() + 0.587 * bg.getGreen() + 0.114 * bg.getBlue()) / 255.0;
-        btn.setForeground(luma > 0.62 ? new Color(15, 23, 42) : Color.WHITE);
+        Color fg = luma > 0.62 ? new Color(15, 23, 42) : Color.WHITE;
+        btn.setForeground(fg);
+        if (iconType != null) {
+            btn.setIcon(new LineIcon(iconType, 16, fg));
+            btn.setIconTextGap(8);
+        }
         btn.setFont(new Font("Segoe UI", Font.BOLD, 14));
         btn.setBorder(BorderFactory.createCompoundBorder(
             new RoundedBorder(mix(bg, Color.BLACK, 0.18), 8),
@@ -323,6 +1009,44 @@ public class MainApp extends JFrame {
         return p;
     }
 
+    private JLabel titleWithIcon(IconType icon, String text, Color color) {
+        JLabel label = makeLabel(text);
+        label.setIcon(new LineIcon(icon, 18, color));
+        label.setIconTextGap(8);
+        label.setForeground(color);
+        return label;
+    }
+
+    private JPanel emptyStatePanel(IconType icon, String title, String subtitle) {
+        JPanel panel = new JPanel(new GridBagLayout());
+        panel.setBackground(PANEL);
+        GridBagConstraints g = new GridBagConstraints();
+        g.gridx = 0;
+        g.gridy = 0;
+        g.insets = new Insets(0, 0, 12, 0);
+        JPanel iconBubble = new SurfacePanel(new BorderLayout(),
+            new Color(237, 233, 254), new Color(221, 214, 254), 28);
+        iconBubble.setPreferredSize(new Dimension(58, 58));
+        iconBubble.add(new JLabel(new LineIcon(icon, 30, new Color(109, 40, 217)), SwingConstants.CENTER),
+            BorderLayout.CENTER);
+        panel.add(iconBubble, g);
+
+        g.gridy = 1;
+        g.insets = new Insets(0, 0, 6, 0);
+        JLabel titleLabel = new JLabel(title, SwingConstants.CENTER);
+        titleLabel.setForeground(TEXT);
+        titleLabel.setFont(new Font("Segoe UI", Font.BOLD, 15));
+        panel.add(titleLabel, g);
+
+        g.gridy = 2;
+        g.insets = new Insets(0, 0, 0, 0);
+        JLabel subtitleLabel = new JLabel(subtitle, SwingConstants.CENTER);
+        subtitleLabel.setForeground(MUTED);
+        subtitleLabel.setFont(BODY_FONT);
+        panel.add(subtitleLabel, g);
+        return panel;
+    }
+
     private void styleTabs(JTabbedPane tabs) {
         tabs.setBackground(BG);
         tabs.setForeground(TEXT);
@@ -410,101 +1134,540 @@ public class MainApp extends JFrame {
     // TAB 1: DANH SÁCH ĐỀ
     // ============================================================
     private JPanel buildProblemListPanel() {
-        JPanel panel = new JPanel(new BorderLayout(14, 14));
+        JPanel panel = new JPanel(new BorderLayout(0, 18));
         panel.setBackground(BG);
-        panel.setBorder(BorderFactory.createEmptyBorder(18, 22, 22, 22));
+        panel.setBorder(BorderFactory.createEmptyBorder(18, 24, 14, 24));
 
-        panel.add(pageHeader("Danh sách đề thi", "Các đề bài đã lưu trong hệ thống"), BorderLayout.NORTH);
+        panel.add(buildStatsRow(), BorderLayout.NORTH);
 
-        // Table
-        String[] cols = {"ID", "Tên đề bài", "Time Limit", "Memory Limit"};
+        JPanel listArea = new JPanel(new BorderLayout(0, 12));
+        listArea.setOpaque(false);
+        listArea.add(buildProblemTableCard(), BorderLayout.CENTER);
+        listArea.add(buildProblemFooterCard(), BorderLayout.SOUTH);
+        panel.add(listArea, BorderLayout.CENTER);
+
+        JLabel footer = new JLabel("© 2024 Judge App - Online Judge System. All rights reserved.", SwingConstants.CENTER);
+        footer.setForeground(new Color(148, 163, 184));
+        footer.setFont(new Font("Segoe UI", Font.PLAIN, 12));
+        panel.add(footer, BorderLayout.SOUTH);
+        return panel;
+    }
+
+    private JPanel buildStatsRow() {
+        JPanel stats = new JPanel(new GridLayout(1, 4, 16, 0));
+        stats.setOpaque(false);
+        statTotalProblems = new JLabel("0");
+        statTotalTestcases = new JLabel("0");
+        statHardProblems = new JLabel("0");
+        statSystemStatus = new JLabel("Hoạt động");
+        stats.add(statCard(IconType.DOC, "Tổng số đề", statTotalProblems, "Đề bài trong hệ thống", ACCENT));
+        stats.add(statCard(IconType.CODE, "Tổng số testcase", statTotalTestcases, "Testcase đã tạo", GREEN));
+        stats.add(statCard(IconType.STAR, "Đề khó", statHardProblems, "Độ khó cao", new Color(245, 158, 11)));
+        stats.add(statCard(IconType.SHIELD, "Trạng thái hệ thống", statSystemStatus, "Hệ thống ổn định", new Color(124, 58, 237)));
+        return stats;
+    }
+
+    private JPanel statCard(IconType icon, String title, JLabel valueLabel, String subtitle, Color accent) {
+        JPanel card = new SurfacePanel(new BorderLayout(16, 0), PANEL, new Color(226, 232, 240), 14);
+        card.setBorder(BorderFactory.createEmptyBorder(18, 18, 18, 18));
+        card.setPreferredSize(new Dimension(250, 108));
+
+        JPanel iconBubble = new SurfacePanel(new BorderLayout(),
+            mix(accent, Color.WHITE, 0.82), mix(accent, Color.WHITE, 0.68), 18);
+        iconBubble.setPreferredSize(new Dimension(58, 58));
+
+        JLabel iconLabel = new JLabel(new LineIcon(icon, 30, accent), SwingConstants.CENTER);
+        iconBubble.add(iconLabel, BorderLayout.CENTER);
+
+        JPanel text = new JPanel(new GridLayout(3, 1, 0, 2));
+        text.setOpaque(false);
+        JLabel titleLabel = new JLabel(title);
+        titleLabel.setForeground(new Color(100, 116, 139));
+        titleLabel.setFont(new Font("Segoe UI", Font.BOLD, 13));
+        valueLabel.setForeground("Hoạt động".equals(valueLabel.getText()) ? new Color(22, 163, 74) : TEXT);
+        valueLabel.setFont(new Font("Segoe UI", Font.BOLD, 26));
+        JLabel subtitleLabel = new JLabel(subtitle);
+        subtitleLabel.setForeground(MUTED);
+        subtitleLabel.setFont(new Font("Segoe UI", Font.PLAIN, 12));
+        text.add(titleLabel);
+        text.add(valueLabel);
+        text.add(subtitleLabel);
+
+        card.add(iconBubble, BorderLayout.WEST);
+        card.add(text, BorderLayout.CENTER);
+        return card;
+    }
+
+    private JPanel buildProblemTableCard() {
+        JPanel card = new SurfacePanel(new BorderLayout(0, 16), PANEL, new Color(226, 232, 240), 12);
+        card.setBorder(BorderFactory.createEmptyBorder(18, 18, 18, 18));
+
+        JPanel filters = new JPanel(new BorderLayout(14, 0));
+        filters.setOpaque(false);
+        problemSearchField = makeField("Tìm kiếm đề bài...");
+        problemSearchField.setPreferredSize(new Dimension(330, 40));
+        problemSearchField.getDocument().addDocumentListener(filterListener());
+        filters.add(problemSearchField, BorderLayout.WEST);
+
+        JPanel filterCenter = new JPanel(new FlowLayout(FlowLayout.CENTER, 12, 0));
+        filterCenter.setOpaque(false);
+        difficultyFilter = new JComboBox<>(new String[]{"Tất cả", "Dễ", "Trung bình", "Khó"});
+        statusFilter = new JComboBox<>(new String[]{"Tất cả", "Hoạt động"});
+        styleCombo(difficultyFilter);
+        styleCombo(statusFilter);
+        difficultyFilter.setPreferredSize(new Dimension(190, 40));
+        statusFilter.setPreferredSize(new Dimension(190, 40));
+        difficultyFilter.addActionListener(e -> applyProblemFilters());
+        statusFilter.addActionListener(e -> applyProblemFilters());
+        filterCenter.add(labeledCombo("Độ khó:", difficultyFilter));
+        filterCenter.add(labeledCombo("Trạng thái:", statusFilter));
+        filters.add(filterCenter, BorderLayout.CENTER);
+
+        JButton btnRefresh = makeBtn("Làm mới", new Color(37, 99, 235), IconType.REFRESH);
+        btnRefresh.setPreferredSize(new Dimension(118, 40));
+        btnRefresh.addActionListener(e -> refreshProblemTable());
+        filters.add(btnRefresh, BorderLayout.EAST);
+
+        String[] cols = {"ID", "Tên đề bài", "Độ khó", "Time Limit", "Memory Limit", "Số testcase", "Trạng thái", "Thao tác"};
         problemModel = new DefaultTableModel(cols, 0) {
             public boolean isCellEditable(int r, int c) { return false; }
         };
         problemTable = new JTable(problemModel);
         styleTable(problemTable);
-        problemTable.getColumnModel().getColumn(0).setMaxWidth(60);
-        problemTable.getColumnModel().getColumn(2).setMaxWidth(120);
-        problemTable.getColumnModel().getColumn(3).setMaxWidth(130);
-
-        panel.add(card("Kho đề bài", darkScroll(problemTable)), BorderLayout.CENTER);
-
-        // Double-click để xem chi tiết
-        problemTable.addMouseListener(new java.awt.event.MouseAdapter() {
-            public void mouseClicked(java.awt.event.MouseEvent e) {
-                if (e.getClickCount() == 2) {
-                    int row = problemTable.rowAtPoint(e.getPoint());
-                    if (row >= 0) {
-                        int problemId = Integer.parseInt(problemModel.getValueAt(row, 0).toString());
-                        showProblemDetailsDialog(problemId);
-                    }
+        problemTable.setRowHeight(58);
+        problemTable.setFillsViewportHeight(false);
+        problemTable.setAutoCreateRowSorter(false);
+        problemSorter = new TableRowSorter<>(problemModel);
+        problemTable.setRowSorter(problemSorter);
+        TableColumnModel columns = problemTable.getColumnModel();
+        columns.getColumn(0).setMaxWidth(56);
+        columns.getColumn(1).setPreferredWidth(380);
+        columns.getColumn(2).setPreferredWidth(122);
+        columns.getColumn(2).setMaxWidth(140);
+        columns.getColumn(3).setPreferredWidth(110);
+        columns.getColumn(3).setMaxWidth(125);
+        columns.getColumn(4).setPreferredWidth(135);
+        columns.getColumn(4).setMaxWidth(150);
+        columns.getColumn(5).setPreferredWidth(120);
+        columns.getColumn(5).setMaxWidth(130);
+        TableColumn statusColumn = columns.getColumn(6);
+        problemTable.removeColumn(statusColumn);
+        columns = problemTable.getColumnModel();
+        columns.getColumn(6).setPreferredWidth(150);
+        columns.getColumn(6).setMaxWidth(170);
+        columns.getColumn(1).setCellRenderer(new TitleRenderer());
+        columns.getColumn(2).setCellRenderer(new PillRenderer());
+        columns.getColumn(6).setCellRenderer(new ActionRenderer());
+        problemTable.addMouseListener(new MouseAdapter() {
+            @Override
+            public void mouseClicked(MouseEvent e) {
+                int row = problemTable.rowAtPoint(e.getPoint());
+                int col = problemTable.columnAtPoint(e.getPoint());
+                if (row < 0) return;
+                problemTable.setRowSelectionInterval(row, row);
+                int modelCol = problemTable.convertColumnIndexToModel(col);
+                if (e.getClickCount() == 2 && modelCol != 7) {
+                    viewSelectedProblem();
+                } else if (modelCol == 7) {
+                    showProblemActionMenu(e, row);
                 }
             }
         });
 
-        JButton btnRefresh = makeBtn("Làm mới", ACCENT);
-        JButton btnViewDetails = makeBtn("Xem chi tiết", new Color(99, 102, 241));
-        JButton btnManageTc = makeBtn("Quản lý testcase", new Color(14, 165, 233));
-        JButton btnDelete = makeBtn("Xóa đề", RED);
-        btnRefresh.addActionListener(e -> refreshProblemTable());
-        btnViewDetails.addActionListener(e -> {
-            int row = problemTable.getSelectedRow();
-            if (row < 0) {
-                showError("Chọn một đề trong danh sách trước!");
-                return;
-            }
-            int problemId = Integer.parseInt(problemModel.getValueAt(row, 0).toString());
-            showProblemDetailsDialog(problemId);
-        });
-        btnManageTc.addActionListener(e -> {
-            int row = problemTable.getSelectedRow();
-            if (row < 0) {
-                showError("Chọn một đề trong danh sách trước!");
-                return;
-            }
-            int problemId = Integer.parseInt(problemModel.getValueAt(row, 0).toString());
-            String title = problemModel.getValueAt(row, 1).toString();
-            showTestcaseManagerDialog(problemId, title);
-        });
-        btnDelete.addActionListener(e -> {
-            int row = problemTable.getSelectedRow();
-            if (row < 0) {
-                showError("Chọn một đề trong danh sách trước!");
-                return;
-            }
-            int problemId = Integer.parseInt(problemModel.getValueAt(row, 0).toString());
-            String title = problemModel.getValueAt(row, 1).toString();
-            int confirm = JOptionPane.showConfirmDialog(this, 
-                "Bạn chắc chắn muốn xóa đề: " + title + " và tất cả test case của nó?",
-                "Xác nhận xóa", JOptionPane.YES_NO_OPTION, JOptionPane.WARNING_MESSAGE);
-            if (confirm == JOptionPane.YES_OPTION) {
-                try {
-                    TestcaseDAO.deleteTestcasesByProblem(problemId);
-                    ProblemDAO.deleteProblem(problemId);
-                    showSuccess("Xóa đề thành công!");
-                    refreshProblemTable();
-                } catch (Exception ex) {
-                    showError("Lỗi xóa đề: " + ex.getMessage());
-                }
-            }
-        });
-        JPanel south = new JPanel(new FlowLayout(FlowLayout.RIGHT, 10, 0));
-        south.setBackground(BG);
-        south.add(btnViewDetails);
-        south.add(btnManageTc);
-        south.add(btnDelete);
-        south.add(btnRefresh);
-        panel.add(south, BorderLayout.SOUTH);
+        JScrollPane tableScroll = darkScroll(problemTable);
+        tableScroll.setBorder(new RoundedBorder(new Color(226, 232, 240), 10));
+
+        card.add(filters, BorderLayout.NORTH);
+        card.add(tableScroll, BorderLayout.CENTER);
+        return card;
+    }
+
+    private JPanel buildProblemFooterCard() {
+        JPanel card = new SurfacePanel(new BorderLayout(), PANEL, new Color(226, 232, 240), 12);
+        card.setBorder(BorderFactory.createEmptyBorder(14, 18, 14, 18));
+        card.add(buildProblemFooter(), BorderLayout.CENTER);
+        return card;
+    }
+
+    private JPanel labeledCombo(String label, JComboBox<String> combo) {
+        JPanel panel = new JPanel(new BorderLayout(8, 0));
+        panel.setOpaque(false);
+        JLabel lbl = new JLabel(label);
+        lbl.setForeground(TEXT);
+        lbl.setFont(new Font("Segoe UI", Font.PLAIN, 13));
+        panel.add(lbl, BorderLayout.WEST);
+        panel.add(combo, BorderLayout.CENTER);
         return panel;
     }
 
+    private JPanel buildProblemFooter() {
+        JPanel footer = new JPanel(new BorderLayout(14, 0));
+        footer.setOpaque(false);
+
+        JPanel left = new JPanel(new FlowLayout(FlowLayout.LEFT, 8, 0));
+        left.setOpaque(false);
+        JLabel show = new JLabel("Hiển thị");
+        show.setForeground(TEXT);
+        problemPageSizeCombo = new JComboBox<>(new String[]{"10", "20", "50"});
+        styleCombo(problemPageSizeCombo);
+        problemPageSizeCombo.setPreferredSize(new Dimension(58, 36));
+        problemPageSizeCombo.addActionListener(e -> {
+            problemPageSize = selectedProblemPageSize();
+            problemCurrentPage = 1;
+            updateProblemPagination();
+        });
+        JLabel rows = new JLabel("dòng mỗi trang");
+        rows.setForeground(TEXT);
+        left.add(show);
+        left.add(problemPageSizeCombo);
+        left.add(rows);
+
+        problemPagesPanel = new JPanel(new FlowLayout(FlowLayout.CENTER, 6, 0));
+        problemPagesPanel.setOpaque(false);
+
+        JButton btnViewDetails = makeBtn("Xem chi tiết", new Color(109, 40, 217), IconType.EYE);
+        JButton btnManageTc = makeBtn("Quản lý testcase", new Color(37, 99, 235), IconType.FOLDER);
+        JButton btnDelete = makeBtn("Xóa đề", new Color(225, 29, 72), IconType.TRASH);
+        JButton btnAdd = makeBtn("Làm mới", new Color(22, 163, 74), IconType.PLUS_CIRCLE);
+        btnViewDetails.addActionListener(e -> viewSelectedProblem());
+        btnManageTc.addActionListener(e -> manageSelectedProblemTestcases());
+        btnDelete.addActionListener(e -> deleteSelectedProblem());
+        btnAdd.addActionListener(e -> refreshProblemTable());
+
+        JPanel actions = new JPanel(new FlowLayout(FlowLayout.RIGHT, 10, 0));
+        actions.setOpaque(false);
+        actions.add(btnViewDetails);
+        actions.add(btnManageTc);
+        actions.add(btnDelete);
+        actions.add(btnAdd);
+
+        footer.add(left, BorderLayout.WEST);
+        footer.add(problemPagesPanel, BorderLayout.CENTER);
+        updateProblemPagination();
+        footer.add(actions, BorderLayout.EAST);
+        return footer;
+    }
+
+    private JButton makePageButton(String text, boolean selected) {
+        JButton btn = new JButton(text);
+        btn.setUI(new BasicButtonUI());
+        btn.setPreferredSize(new Dimension(34, 34));
+        btn.setFont(new Font("Segoe UI", Font.BOLD, 12));
+        btn.setFocusPainted(false);
+        btn.setForeground(selected ? Color.WHITE : TEXT);
+        btn.setBackground(selected ? ACCENT : Color.WHITE);
+        btn.setBorder(new RoundedBorder(selected ? ACCENT : new Color(226, 232, 240), 15));
+        return btn;
+    }
+
+    private DocumentListener filterListener() {
+        return new DocumentListener() {
+            public void insertUpdate(DocumentEvent e) { applyProblemFilters(); }
+            public void removeUpdate(DocumentEvent e) { applyProblemFilters(); }
+            public void changedUpdate(DocumentEvent e) { applyProblemFilters(); }
+        };
+    }
+
+    private void applyProblemFilters() {
+        if (problemSorter == null) return;
+        List<RowFilter<DefaultTableModel, Integer>> filters = new ArrayList<>();
+        String query = problemSearchField == null ? "" : problemSearchField.getText().trim();
+        if (!query.isEmpty() && !"Tìm kiếm đề bài...".equals(query)) {
+            filters.add(RowFilter.regexFilter("(?i)" + Pattern.quote(query), 0, 1));
+        }
+        String difficulty = difficultyFilter == null ? "Tất cả" : String.valueOf(difficultyFilter.getSelectedItem());
+        if (!"Tất cả".equals(difficulty)) {
+            filters.add(RowFilter.regexFilter("^" + Pattern.quote(difficulty) + "$", 2));
+        }
+        String status = statusFilter == null ? "Tất cả" : String.valueOf(statusFilter.getSelectedItem());
+        if (!"Tất cả".equals(status)) {
+            filters.add(RowFilter.regexFilter("^" + Pattern.quote(status) + "$", 6));
+        }
+        problemBaseFilter = filters.isEmpty() ? null : RowFilter.andFilter(filters);
+        problemCurrentPage = 1;
+        updateProblemPagination();
+    }
+
+    private int selectedProblemPageSize() {
+        if (problemPageSizeCombo == null) return problemPageSize;
+        try {
+            return Integer.parseInt(String.valueOf(problemPageSizeCombo.getSelectedItem()));
+        } catch (Exception ignored) {
+            return 10;
+        }
+    }
+
+    private void updateProblemPagination() {
+        if (problemSorter == null || problemModel == null) return;
+
+        problemPageSize = Math.max(1, selectedProblemPageSize());
+        int totalRows = countFilteredProblemRows();
+        int totalPages = Math.max(1, (int) Math.ceil(totalRows / (double) problemPageSize));
+        problemCurrentPage = Math.max(1, Math.min(problemCurrentPage, totalPages));
+
+        int start = (problemCurrentPage - 1) * problemPageSize;
+        int end = start + problemPageSize;
+        RowFilter<DefaultTableModel, Integer> pageFilter = new RowFilter<>() {
+            @Override
+            public boolean include(Entry<? extends DefaultTableModel, ? extends Integer> entry) {
+                Integer modelRow = entry.getIdentifier();
+                if (modelRow == null) return false;
+                int filteredIndex = filteredProblemIndex(modelRow);
+                return filteredIndex >= start && filteredIndex < end;
+            }
+        };
+        problemSorter.setRowFilter(pageFilter);
+        renderProblemPageButtons(totalPages);
+    }
+
+    private int countFilteredProblemRows() {
+        int count = 0;
+        for (int row = 0; row < problemModel.getRowCount(); row++) {
+            if (matchesProblemBaseFilter(row)) count++;
+        }
+        return count;
+    }
+
+    private int filteredProblemIndex(int modelRow) {
+        int index = 0;
+        for (int row = 0; row < problemModel.getRowCount(); row++) {
+            if (!matchesProblemBaseFilter(row)) continue;
+            if (row == modelRow) return index;
+            index++;
+        }
+        return -1;
+    }
+
+    private boolean matchesProblemBaseFilter(int modelRow) {
+        if (problemBaseFilter == null) return true;
+        return problemBaseFilter.include(new RowFilter.Entry<>() {
+            @Override
+            public DefaultTableModel getModel() {
+                return problemModel;
+            }
+
+            @Override
+            public int getValueCount() {
+                return problemModel.getColumnCount();
+            }
+
+            @Override
+            public Object getValue(int index) {
+                return problemModel.getValueAt(modelRow, index);
+            }
+
+            @Override
+            public String getStringValue(int index) {
+                Object value = getValue(index);
+                return value == null ? "" : value.toString();
+            }
+
+            @Override
+            public Integer getIdentifier() {
+                return modelRow;
+            }
+        });
+    }
+
+    private void renderProblemPageButtons(int totalPages) {
+        if (problemPagesPanel == null) return;
+
+        problemPagesPanel.removeAll();
+        if (totalPages > 1) {
+            JButton prev = makePageButton("<", false);
+            prev.setEnabled(problemCurrentPage > 1);
+            prev.addActionListener(e -> {
+                problemCurrentPage--;
+                updateProblemPagination();
+            });
+            problemPagesPanel.add(prev);
+        }
+
+        for (Integer page : problemPageSequence(totalPages)) {
+            if (page == null) {
+                JLabel ellipsis = new JLabel("...");
+                ellipsis.setForeground(MUTED);
+                problemPagesPanel.add(ellipsis);
+                continue;
+            }
+
+            boolean selected = page == problemCurrentPage;
+            JButton btn = makePageButton(String.valueOf(page), selected);
+            if (!selected) {
+                btn.addActionListener(e -> {
+                    problemCurrentPage = page;
+                    updateProblemPagination();
+                });
+            }
+            problemPagesPanel.add(btn);
+        }
+
+        if (totalPages > 1) {
+            JButton next = makePageButton(">", false);
+            next.setEnabled(problemCurrentPage < totalPages);
+            next.addActionListener(e -> {
+                problemCurrentPage++;
+                updateProblemPagination();
+            });
+            problemPagesPanel.add(next);
+        }
+
+        problemPagesPanel.revalidate();
+        problemPagesPanel.repaint();
+    }
+
+    private List<Integer> problemPageSequence(int totalPages) {
+        List<Integer> pages = new ArrayList<>();
+        if (totalPages <= 5) {
+            for (int page = 1; page <= totalPages; page++) pages.add(page);
+            return pages;
+        }
+
+        pages.add(1);
+        int start = Math.max(2, problemCurrentPage - 1);
+        int end = Math.min(totalPages - 1, problemCurrentPage + 1);
+        if (start > 2) pages.add(null);
+        for (int page = start; page <= end; page++) pages.add(page);
+        if (end < totalPages - 1) pages.add(null);
+        pages.add(totalPages);
+        return pages;
+    }
+
     private void refreshProblemTable() {
+        if (problemModel == null) return;
         try {
             problemModel.setRowCount(0);
-            for (String[] row : ProblemDAO.getAllProblems())
-                problemModel.addRow(row);
+            int totalTestcases = 0;
+            int hardProblems = 0;
+            for (String[] row : ProblemDAO.getAllProblems()) {
+                int problemId = Integer.parseInt(row[0]);
+                String[] problem = ProblemDAO.getProblem(problemId);
+                List<String[]> testcases = TestcaseDAO.getTestcases(problemId);
+                int testcaseCount = testcases.size();
+                String difficulty = deriveDifficulty(row[2], testcaseCount);
+                if ("Khó".equals(difficulty)) hardProblems++;
+                totalTestcases += testcaseCount;
+                String description = problem == null ? "" : shortDescription(problem[2]);
+                problemModel.addRow(new Object[]{
+                    problemId,
+                    new ProblemTitle(row[1], description),
+                    difficulty,
+                    row[2],
+                    row[3],
+                    testcaseCount,
+                    "Hoạt động",
+                    ""
+                });
+            }
+            if (statTotalProblems != null) statTotalProblems.setText(String.valueOf(problemModel.getRowCount()));
+            if (statTotalTestcases != null) statTotalTestcases.setText(String.format("%,d", totalTestcases));
+            if (statHardProblems != null) statHardProblems.setText(String.valueOf(hardProblems));
+            if (statSystemStatus != null) statSystemStatus.setText("Hoạt động");
+            applyProblemFilters();
         } catch (Exception e) {
             showError("Lỗi load đề: " + e.getMessage());
+        }
+    }
+
+    private String deriveDifficulty(String timeLimit, int testcaseCount) {
+        double time = 1.0;
+        try {
+            time = Double.parseDouble(timeLimit.replace("s", "").trim());
+        } catch (Exception ignored) {}
+        if (testcaseCount >= 30 || time > 2.0) return "Khó";
+        if (testcaseCount >= 20 || time > 1.0) return "Trung bình";
+        return "Dễ";
+    }
+
+    private String shortDescription(String content) {
+        if (content == null || content.isBlank()) return "Chưa có mô tả";
+        String oneLine = content.replaceAll("\\s+", " ").trim();
+        return oneLine.length() > 74 ? oneLine.substring(0, 71) + "..." : oneLine;
+    }
+
+    private int selectedProblemModelRow() {
+        int viewRow = problemTable == null ? -1 : problemTable.getSelectedRow();
+        if (viewRow < 0) {
+            showError("Chọn một đề trong danh sách trước!");
+            return -1;
+        }
+        return problemTable.convertRowIndexToModel(viewRow);
+    }
+
+    private int selectedProblemId(int modelRow) {
+        return Integer.parseInt(problemModel.getValueAt(modelRow, 0).toString());
+    }
+
+    private String selectedProblemTitle(int modelRow) {
+        Object value = problemModel.getValueAt(modelRow, 1);
+        return value instanceof ProblemTitle pt ? pt.title : String.valueOf(value);
+    }
+
+    private void viewSelectedProblem() {
+        int row = selectedProblemModelRow();
+        if (row >= 0) showProblemDetailsDialog(selectedProblemId(row));
+    }
+
+    private void manageSelectedProblemTestcases() {
+        int row = selectedProblemModelRow();
+        if (row >= 0) showTestcaseManagerDialog(selectedProblemId(row), selectedProblemTitle(row));
+    }
+
+    private void deleteSelectedProblem() {
+        int row = selectedProblemModelRow();
+        if (row < 0) return;
+        int problemId = selectedProblemId(row);
+        String title = selectedProblemTitle(row);
+        int confirm = JOptionPane.showConfirmDialog(this,
+            "Bạn chắc chắn muốn xóa đề: " + title + " và tất cả test case của nó?",
+            "Xác nhận xóa", JOptionPane.YES_NO_OPTION, JOptionPane.WARNING_MESSAGE);
+        if (confirm == JOptionPane.YES_OPTION) {
+            try {
+                TestcaseDAO.deleteTestcasesByProblem(problemId);
+                ProblemDAO.deleteProblem(problemId);
+                showSuccess("Xóa đề thành công!");
+                refreshProblemTable();
+            } catch (Exception ex) {
+                showError("Lỗi xóa đề: " + ex.getMessage());
+            }
+        }
+    }
+
+    private void showProblemActionMenu(MouseEvent e, int viewRow) {
+        problemTable.setRowSelectionInterval(viewRow, viewRow);
+        JPopupMenu menu = new JPopupMenu();
+        JMenuItem view = new JMenuItem("Xem chi tiết");
+        JMenuItem testcases = new JMenuItem("Quản lý testcase");
+        JMenuItem delete = new JMenuItem("Xóa đề");
+        view.addActionListener(ev -> viewSelectedProblem());
+        testcases.addActionListener(ev -> manageSelectedProblemTestcases());
+        delete.addActionListener(ev -> deleteSelectedProblem());
+        menu.add(view);
+        menu.add(testcases);
+        menu.addSeparator();
+        menu.add(delete);
+        menu.show(problemTable, e.getX(), e.getY());
+    }
+
+    private JButton makeStressModeButton(String text) {
+        JButton btn = new JButton(text);
+        btn.setUI(new BasicButtonUI());
+        btn.setPreferredSize(new Dimension(112, 42));
+        btn.setFont(new Font("Segoe UI", Font.BOLD, 14));
+        btn.setFocusPainted(false);
+        btn.setCursor(Cursor.getPredefinedCursor(Cursor.HAND_CURSOR));
+        btn.setBorder(new RoundedBorder(BORDER, 8));
+        return btn;
+    }
+
+    private void setStressModeActive(JButton[] buttons, JButton activeButton) {
+        for (JButton btn : buttons) {
+            boolean active = btn == activeButton;
+            btn.setOpaque(true);
+            btn.setContentAreaFilled(true);
+            btn.setBackground(active ? new Color(109, 80, 238) : Color.WHITE);
+            btn.setForeground(active ? Color.WHITE : TEXT);
+            btn.setBorder(new RoundedBorder(active ? new Color(109, 80, 238) : BORDER, 8));
         }
     }
 
@@ -512,11 +1675,9 @@ public class MainApp extends JFrame {
     // TAB 2: THÊM ĐỀ MỚI
     // ============================================================
     private JPanel buildAddProblemPanel() {
-        JPanel panel = new JPanel(new BorderLayout(14, 14));
+        JPanel panel = new JPanel(new BorderLayout(0, 14));
         panel.setBackground(BG);
-        panel.setBorder(BorderFactory.createEmptyBorder(18, 22, 22, 22));
-
-        panel.add(pageHeader("Thêm đề bài mới", "Nhập nội dung, ảnh đề, và testcase (tùy chọn)"), BorderLayout.NORTH);
+        panel.setBorder(BorderFactory.createEmptyBorder(18, 24, 22, 24));
 
         JTextField tfTitle = makeField("Nhập tên đề...");
         JTextArea taContent = makeTextArea();
@@ -541,15 +1702,10 @@ public class MainApp extends JFrame {
         ));
         lblImagePath.setOpaque(true);
         lblImagePath.setBackground(Color.WHITE);
-        JButton btnPickImg = makeBtn("Chọn ảnh/file", new Color(59, 130, 246));
-        JButton btnOCR = makeBtn("AI đọc ảnh/file", new Color(139, 92, 246));
-        JPanel imgRow = new JPanel(new BorderLayout(6, 0));
-        imgRow.setBackground(BG);
-        imgRow.add(lblImagePath, BorderLayout.CENTER);
-        JPanel imgBtns = new JPanel(new FlowLayout(FlowLayout.LEFT, 4, 0));
-        imgBtns.setBackground(BG);
-        imgBtns.add(btnPickImg); imgBtns.add(btnOCR);
-        imgRow.add(imgBtns, BorderLayout.EAST);
+        lblImagePath.setIcon(new LineIcon(IconType.IMAGE, 18, MUTED));
+        lblImagePath.setIconTextGap(8);
+        JButton btnPickImg = makeBtn("Chọn ảnh/file", new Color(37, 99, 235), IconType.FOLDER);
+        JButton btnOCR = makeBtn("AI đọc ảnh/file", new Color(139, 92, 246), IconType.SPARKLE);
 
         JPanel limits = new JPanel(new GridLayout(1, 2, 12, 0));
         limits.setOpaque(false);
@@ -571,6 +1727,7 @@ public class MainApp extends JFrame {
         };
         JTable tcTable = new JTable(tcModel);
         styleTable(tcTable);
+        tcTable.setRowHeight(42);
         tcTable.getColumnModel().getColumn(2).setMaxWidth(80);
 
         JTextArea taTcInput = makeCodeArea();
@@ -580,15 +1737,22 @@ public class MainApp extends JFrame {
         taTcOutput.setRows(4);
         taTcOutput.setText("Nhập expected output...");
         JCheckBox cbSample = new JCheckBox("Sample");
-        cbSample.setBackground(BG);
+        cbSample.setBackground(new Color(248, 250, 252));
         cbSample.setForeground(TEXT);
-        JButton btnAddTc = makeBtn("Thêm testcase", new Color(16, 185, 129));
-        JButton btnRemoveTc = makeBtn("Xóa testcase đã chọn", new Color(220, 38, 38));
-        JButton btnClearTc = makeBtn("Xóa danh sách testcase", new Color(71, 85, 105));
-        JButton btnAIGenTc = makeBtn("AI sinh testcase", new Color(168, 85, 247));
+        cbSample.setFont(BODY_FONT);
+        cbSample.setFocusPainted(false);
+        JButton btnAddTc = makeBtn("Thêm testcase", new Color(16, 185, 129), IconType.PLUS_CIRCLE);
+        JButton btnRemoveTc = makeBtn("Xóa testcase đã chọn", new Color(220, 38, 38), IconType.TRASH);
+        JButton btnClearTc = makeBtn("Xóa danh sách testcase", new Color(71, 85, 105), IconType.TRASH);
+        JButton btnAIGenTc = makeBtn("AI sinh testcase", new Color(139, 92, 246), IconType.SPARKLE);
+        btnAddTc.setPreferredSize(new Dimension(154, 42));
+        btnRemoveTc.setPreferredSize(new Dimension(194, 42));
+        btnClearTc.setPreferredSize(new Dimension(204, 42));
+        btnAIGenTc.setPreferredSize(new Dimension(178, 42));
 
         JPanel problemForm = new JPanel(new GridBagLayout());
         problemForm.setOpaque(false);
+        problemForm.setBorder(BorderFactory.createEmptyBorder(16, 18, 16, 18));
         GridBagConstraints g = new GridBagConstraints();
         g.gridx = 0;
         g.weightx = 1;
@@ -597,84 +1761,179 @@ public class MainApp extends JFrame {
         g.anchor = GridBagConstraints.NORTHWEST;
 
         g.gridy = 0;
-        problemForm.add(makeLabel("Tên đề"), g);
+        JLabel formTitle = titleWithIcon(IconType.INFO, "Thông tin đề bài", ACCENT);
+        problemForm.add(formTitle, g);
         g.gridy = 1;
+        g.insets = new Insets(10, 0, 6, 0);
+        problemForm.add(makeLabel("Tên đề *"), g);
+        g.gridy = 2;
+        g.insets = new Insets(0, 0, 12, 0);
         problemForm.add(tfTitle, g);
 
-        g.gridy = 2;
-        g.insets = new Insets(10, 0, 8, 0);
-        problemForm.add(makeLabel("Nội dung đề"), g);
-        JScrollPane contentScroll = darkScroll(taContent);
-        contentScroll.setPreferredSize(new Dimension(420, 260));
-        contentScroll.setMinimumSize(new Dimension(320, 170));
         g.gridy = 3;
-        g.weighty = 1;
-        g.fill = GridBagConstraints.BOTH;
-        g.insets = new Insets(0, 0, 12, 0);
-        problemForm.add(contentScroll, g);
-
+        g.insets = new Insets(0, 0, 6, 0);
+        problemForm.add(makeLabel("Nội dung đề *"), g);
+        JScrollPane contentScroll = darkScroll(taContent);
+        contentScroll.setPreferredSize(new Dimension(360, 252));
+        contentScroll.setMinimumSize(new Dimension(320, 220));
+        JPanel editorBox = new SurfacePanel(new BorderLayout(), PANEL, BORDER, 8);
+        editorBox.setPreferredSize(new Dimension(420, 294));
+        editorBox.setMinimumSize(new Dimension(320, 250));
+        editorBox.setBorder(BorderFactory.createEmptyBorder(0, 0, 0, 0));
+        editorBox.add(contentScroll, BorderLayout.CENTER);
+        JPanel richBar = new JPanel(new FlowLayout(FlowLayout.LEFT, 18, 8));
+        richBar.setBackground(new Color(248, 250, 252));
+        richBar.setBorder(BorderFactory.createMatteBorder(1, 0, 0, 0, BORDER));
+        richBar.add(new JLabel("B"));
+        richBar.add(new JLabel("I"));
+        richBar.add(new JLabel("U"));
+        richBar.add(new JLabel("List"));
+        richBar.add(new JLabel("Bul"));
+        richBar.add(new JLabel("Link"));
+        richBar.add(new JLabel(new LineIcon(IconType.IMAGE, 16, MUTED)));
+        editorBox.add(richBar, BorderLayout.SOUTH);
         g.gridy = 4;
-        g.weighty = 0;
-        g.fill = GridBagConstraints.HORIZONTAL;
+        g.insets = new Insets(0, 0, 14, 0);
+        problemForm.add(editorBox, g);
+
+        g.gridy = 5;
         g.insets = new Insets(0, 0, 8, 0);
         problemForm.add(makeLabel("Ảnh đề (tùy chọn)"), g);
-        g.gridy = 5;
+        JPanel imgRow = new JPanel(new BorderLayout(10, 0));
+        imgRow.setOpaque(false);
+        lblImagePath.setHorizontalAlignment(SwingConstants.CENTER);
+        lblImagePath.setPreferredSize(new Dimension(150, 56));
+        imgRow.add(lblImagePath, BorderLayout.WEST);
+        JPanel imgBtns = new JPanel(new FlowLayout(FlowLayout.LEFT, 8, 0));
+        imgBtns.setOpaque(false);
+        imgBtns.add(btnPickImg);
+        imgBtns.add(btnOCR);
+        imgRow.add(imgBtns, BorderLayout.CENTER);
+        g.gridy = 6;
+        g.insets = new Insets(0, 0, 14, 0);
         problemForm.add(imgRow, g);
 
-        g.gridy = 6;
-        g.insets = new Insets(12, 0, 0, 0);
+        g.gridy = 7;
+        g.insets = new Insets(0, 0, 0, 0);
         problemForm.add(limits, g);
 
+        g.gridy = 8;
+        g.weighty = 1;
+        g.fill = GridBagConstraints.BOTH;
+        problemForm.add(Box.createVerticalGlue(), g);
+
         JPanel tcInputPanel = new JPanel(new GridLayout(1, 2, 10, 0));
-        tcInputPanel.setBackground(BG);
-        tcInputPanel.setPreferredSize(new Dimension(560, 180));
+        tcInputPanel.setOpaque(false);
+        tcInputPanel.setPreferredSize(new Dimension(580, 188));
         tcInputPanel.add(card("Input", darkScroll(taTcInput)));
         tcInputPanel.add(card("Expected Output", darkScroll(taTcOutput)));
 
-        JPanel tcBtnPanel = new JPanel(new FlowLayout(FlowLayout.LEFT, 8, 4));
-        tcBtnPanel.setBackground(BG);
-        tcBtnPanel.add(cbSample);
-        tcBtnPanel.add(btnAddTc);
-        tcBtnPanel.add(btnRemoveTc);
-        tcBtnPanel.add(btnAIGenTc);
-        tcBtnPanel.add(btnClearTc);
+        JPanel tcBtnPanel = new JPanel(new GridBagLayout());
+        tcBtnPanel.setBackground(new Color(248, 250, 252));
+        tcBtnPanel.setBorder(BorderFactory.createEmptyBorder(8, 10, 8, 10));
+        cbSample.setPreferredSize(new Dimension(96, 42));
+        GridBagConstraints tcBtnG = new GridBagConstraints();
+        tcBtnG.gridy = 0;
+        tcBtnG.fill = GridBagConstraints.NONE;
+        tcBtnG.anchor = GridBagConstraints.WEST;
+        tcBtnG.insets = new Insets(0, 0, 0, 10);
+        tcBtnG.gridx = 0;
+        tcBtnPanel.add(cbSample, tcBtnG);
+        tcBtnG.gridx = 1;
+        tcBtnPanel.add(btnAddTc, tcBtnG);
+        tcBtnG.gridx = 2;
+        tcBtnPanel.add(btnRemoveTc, tcBtnG);
+        tcBtnG.gridx = 3;
+        tcBtnPanel.add(btnClearTc, tcBtnG);
+        tcBtnG.gridx = 4;
+        tcBtnG.insets = new Insets(0, 0, 0, 0);
+        tcBtnPanel.add(btnAIGenTc, tcBtnG);
+        tcBtnG.gridx = 5;
+        tcBtnG.weightx = 1;
+        tcBtnG.fill = GridBagConstraints.HORIZONTAL;
+        tcBtnPanel.add(Box.createHorizontalGlue(), tcBtnG);
 
         JPanel tcPanel = new JPanel(new BorderLayout(8, 8));
         tcPanel.setOpaque(false);
+        tcPanel.setBorder(BorderFactory.createEmptyBorder(16, 18, 16, 18));
+        JLabel tcTitle = titleWithIcon(IconType.FLASK, "Bộ testcase", new Color(93, 63, 230));
         JPanel tcTop = new JPanel(new BorderLayout(8, 8));
         tcTop.setOpaque(false);
         tcTop.add(tcInputPanel, BorderLayout.CENTER);
         tcTop.add(tcBtnPanel, BorderLayout.SOUTH);
-        tcPanel.add(tcTop, BorderLayout.NORTH);
-        JScrollPane tcScroll = darkScroll(tcTable);
-        tcScroll.setPreferredSize(new Dimension(560, 170));
-        tcPanel.add(card("Danh sách testcase (tùy chọn - có thể thêm sau)", tcScroll), BorderLayout.CENTER);
+        JPanel tcHeader = new JPanel(new BorderLayout(0, 14));
+        tcHeader.setOpaque(false);
+        tcHeader.add(tcTitle, BorderLayout.NORTH);
+        tcHeader.add(tcTop, BorderLayout.CENTER);
+        tcPanel.add(tcHeader, BorderLayout.NORTH);
 
-        JSplitPane editorSplit = new JSplitPane(JSplitPane.HORIZONTAL_SPLIT,
-            card("Thông tin đề bài", problemForm),
-            card("Bộ testcase", tcPanel));
-        editorSplit.setResizeWeight(0.42);
-        editorSplit.setDividerLocation(0.42);
-        editorSplit.setDividerSize(8);
-        editorSplit.setBorder(null);
-        editorSplit.setBackground(BG);
-        panel.add(editorSplit, BorderLayout.CENTER);
+        JPanel testcaseListCard = new SurfacePanel(new BorderLayout(0, 10), PANEL, BORDER, 8);
+        testcaseListCard.setBorder(BorderFactory.createEmptyBorder(12, 12, 12, 12));
+        testcaseListCard.add(makeLabel("Danh sách testcase (tùy chọn - có thể thêm sau)"), BorderLayout.NORTH);
+        CardLayout tcListLayout = new CardLayout();
+        JPanel tcListBody = new JPanel(tcListLayout);
+        tcListBody.setBackground(PANEL);
+        JScrollPane tcScroll = darkScroll(tcTable);
+        tcScroll.setBorder(new RoundedBorder(new Color(226, 232, 240), 6));
+        tcListBody.add(emptyStatePanel(IconType.FOLDER, "Chưa có testcase nào",
+            "Thêm testcase ở trên để hiển thị danh sách"), "empty");
+        tcListBody.add(tcScroll, "table");
+        tcListBody.setPreferredSize(new Dimension(580, 228));
+        tcModel.addTableModelListener(e -> tcListLayout.show(tcListBody,
+            tcModel.getRowCount() == 0 ? "empty" : "table"));
+        tcListLayout.show(tcListBody, "empty");
+        testcaseListCard.add(tcListBody, BorderLayout.CENTER);
+        tcPanel.add(testcaseListCard, BorderLayout.CENTER);
+
+        JPanel editor = new JPanel(new GridBagLayout());
+        editor.setOpaque(false);
+        GridBagConstraints leftG = new GridBagConstraints();
+        leftG.gridx = 0;
+        leftG.gridy = 0;
+        leftG.weightx = 0.36;
+        leftG.weighty = 1;
+        leftG.fill = GridBagConstraints.BOTH;
+        leftG.insets = new Insets(0, 0, 0, 10);
+        editor.add(new SurfacePanel(new BorderLayout(), PANEL, BORDER, 10) {{
+            add(problemForm, BorderLayout.CENTER);
+        }}, leftG);
+
+        GridBagConstraints rightG = new GridBagConstraints();
+        rightG.gridx = 1;
+        rightG.gridy = 0;
+        rightG.weightx = 0.64;
+        rightG.weighty = 1;
+        rightG.fill = GridBagConstraints.BOTH;
+        rightG.insets = new Insets(0, 0, 0, 0);
+        editor.add(new SurfacePanel(new BorderLayout(), PANEL, BORDER, 10) {{
+            add(tcPanel, BorderLayout.CENTER);
+        }}, rightG);
+        panel.add(editor, BorderLayout.CENTER);
 
         // Buttons bottom
-        JButton btnAIGen = makeBtn("AI sinh Generator", new Color(139, 92, 246));
-        JButton btnAIChecker = makeBtn("AI sinh Checker", new Color(234, 88, 12));
-        JButton btnAICode = makeBtn("AI sinh code mẫu AC", new Color(16, 185, 129));
-        JButton btnSave = makeBtn("Lưu đề", ACCENT);
+        JButton btnAIGen = makeBtn("AI sinh Generator", new Color(139, 92, 246), IconType.SPARKLE);
+        JButton btnAIChecker = makeBtn("AI sinh Checker", new Color(234, 88, 12), IconType.SHIELD);
+        JButton btnAICode = makeBtn("AI sinh code mẫu AC", new Color(16, 185, 129), IconType.CODE);
+        JButton btnSave = makeBtn("Lưu đề", ACCENT, IconType.SAVE);
+        btnAIGen.setPreferredSize(new Dimension(188, 42));
+        btnAIChecker.setPreferredSize(new Dimension(184, 42));
+        btnAICode.setPreferredSize(new Dimension(204, 42));
+        btnSave.setPreferredSize(new Dimension(118, 42));
 
         JPanel btnRow = new JPanel(new FlowLayout(FlowLayout.CENTER, 10, 8));
-        btnRow.setBackground(BG);
+        btnRow.setOpaque(false);
+        btnRow.setBorder(BorderFactory.createEmptyBorder(8, 0, 8, 0));
         btnRow.add(btnAIGen); btnRow.add(btnAIChecker);
         btnRow.add(btnAICode); btnRow.add(btnSave);
 
+        JPanel actionCard = new SurfacePanel(new BorderLayout(), PANEL, BORDER, 10);
+        actionCard.setBorder(BorderFactory.createEmptyBorder(8, 14, 8, 14));
+        actionCard.add(btnRow, BorderLayout.CENTER);
+
         JPanel south = new JPanel(new BorderLayout());
         south.setBackground(BG);
-        south.setBorder(BorderFactory.createEmptyBorder(4, 0, 0, 0));
-        south.add(btnRow, BorderLayout.NORTH);
+        south.setBorder(BorderFactory.createEmptyBorder(0, 0, 0, 0));
+        south.add(actionCard, BorderLayout.CENTER);
         south.add(lblStatus, BorderLayout.SOUTH);
         panel.add(south, BorderLayout.SOUTH);
 
@@ -713,9 +1972,9 @@ public class MainApp extends JFrame {
                 return;
             }
             
-            String statusMsg = isImage ? "⏳ OCR đang đọc ảnh..." 
-                             : isPDF ? "⏳ Đang đọc file PDF..." 
-                             : "⏳ Đang đọc file text...";
+            String statusMsg = isImage ? "Đang OCR ảnh..."
+                             : isPDF ? "Đang đọc file PDF..."
+                             : "Đang đọc file text...";
             lblStatus.setForeground(YELLOW);
             lblStatus.setText(statusMsg);
             
@@ -764,12 +2023,12 @@ public class MainApp extends JFrame {
                         }
                         
                         lblStatus.setForeground(GREEN);
-                        lblStatus.setText("✅ " + fileType + " đọc xong! Tên đề: " + (title.isEmpty() ? "(chưa xác định)" : title));
+                        lblStatus.setText(fileType + " đọc xong! Tên đề: " + (title.isEmpty() ? "(chưa xác định)" : title));
                     });
                 } catch (Exception ex) {
                     SwingUtilities.invokeLater(() -> {
                         lblStatus.setForeground(RED);
-                        lblStatus.setText("❌ Lỗi đọc file: " + ex.getMessage());
+                        lblStatus.setText("Lỗi đọc file: " + ex.getMessage());
                     });
                 }
             }).start();
@@ -780,7 +2039,7 @@ public class MainApp extends JFrame {
             String content = taContent.getText().trim();
             if (content.isEmpty()) { showError("Nhập nội dung đề trước!"); return; }
             lblStatus.setForeground(YELLOW);
-            lblStatus.setText("⏳ AI đang viết code Generator...");
+            lblStatus.setText("AI đang viết code Generator...");
             new Thread(() -> {
                 try {
                     String code = GeminiAPI.generateGeneratorCode(content);
@@ -788,12 +2047,12 @@ public class MainApp extends JFrame {
                     SwingUtilities.invokeLater(() -> {
                         showCodeDialog("Code Generator (Java)", code, edited -> generatorCode[0] = edited);
                         lblStatus.setForeground(GREEN);
-                        lblStatus.setText("✅ AI sinh Generator xong!");
+                        lblStatus.setText("AI sinh Generator xong!");
                     });
                 } catch (Exception ex) {
                     SwingUtilities.invokeLater(() -> {
                         lblStatus.setForeground(RED);
-                        lblStatus.setText("❌ " + ex.getMessage());
+                        lblStatus.setText(ex.getMessage());
                     });
                 }
             }).start();
@@ -804,7 +2063,7 @@ public class MainApp extends JFrame {
             String content = taContent.getText().trim();
             if (content.isEmpty()) { showError("Nhập nội dung đề trước!"); return; }
             lblStatus.setForeground(YELLOW);
-            lblStatus.setText("⏳ AI đang viết Checker...");
+            lblStatus.setText("AI đang viết Checker...");
             new Thread(() -> {
                 try {
                     String code = GeminiAPI.generateCheckerCode(content);
@@ -812,12 +2071,12 @@ public class MainApp extends JFrame {
                     SwingUtilities.invokeLater(() -> {
                         showCodeDialog("Code Checker (Java)", code, edited -> checkerCode[0] = edited);
                         lblStatus.setForeground(GREEN);
-                        lblStatus.setText("✅ AI sinh Checker xong!");
+                        lblStatus.setText("AI sinh Checker xong!");
                     });
                 } catch (Exception ex) {
                     SwingUtilities.invokeLater(() -> {
                         lblStatus.setForeground(RED);
-                        lblStatus.setText("❌ " + ex.getMessage());
+                        lblStatus.setText(ex.getMessage());
                     });
                 }
             }).start();
@@ -833,7 +2092,7 @@ public class MainApp extends JFrame {
                 new String[]{"Java", "C++", "Python"}, "Java");
             if (lang == null) return;
             lblStatus.setForeground(YELLOW);
-            lblStatus.setText("⏳ AI đang viết code mẫu " + lang + "...");
+            lblStatus.setText("AI đang viết code mẫu " + lang + "...");
             new Thread(() -> {
                 try {
                     String code = GeminiAPI.generateSampleCode(content, lang);
@@ -842,12 +2101,12 @@ public class MainApp extends JFrame {
                     SwingUtilities.invokeLater(() -> {
                         showCodeDialog("Code mẫu AC (" + lang + ")", code, edited -> sampleACCode[0] = edited);
                         lblStatus.setForeground(GREEN);
-                        lblStatus.setText("✅ AI sinh code mẫu xong!");
+                        lblStatus.setText("AI sinh code mẫu xong!");
                     });
                 } catch (Exception ex) {
                     SwingUtilities.invokeLater(() -> {
                         lblStatus.setForeground(RED);
-                        lblStatus.setText("❌ " + ex.getMessage());
+                        lblStatus.setText(ex.getMessage());
                     });
                 }
             }).start();
@@ -878,10 +2137,10 @@ public class MainApp extends JFrame {
                         TestcaseDAO.addTestcase(id, tc[0], tc[1], "Sample".equals(tc[2]));
                     }
                     lblStatus.setForeground(GREEN);
-                    lblStatus.setText("✅ Lưu thành công! Problem ID = " + id + " | " + pendingTestcases.size() + " testcase");
+                    lblStatus.setText("Lưu thành công! Problem ID = " + id + " | " + pendingTestcases.size() + " testcase");
                 } else {
                     lblStatus.setForeground(GREEN);
-                    lblStatus.setText("✅ Lưu đề thành công! Problem ID = " + id + " (Chưa có testcase - có thể thêm sau)");
+                    lblStatus.setText("Lưu đề thành công! Problem ID = " + id + " (Chưa có testcase - có thể thêm sau)");
                 }
                 
                 // Reset form
@@ -898,7 +2157,7 @@ public class MainApp extends JFrame {
                 refreshProblemTable();
             } catch (Exception ex) {
                 lblStatus.setForeground(RED);
-                lblStatus.setText("❌ Lỗi: " + ex.getMessage());
+                lblStatus.setText("Lỗi: " + ex.getMessage());
             }
         });
 
@@ -918,7 +2177,7 @@ public class MainApp extends JFrame {
             taTcOutput.setText("Nhập expected output...");
             cbSample.setSelected(false);
             lblStatus.setForeground(GREEN);
-            lblStatus.setText("✅ Đã thêm testcase. Tổng hiện tại: " + pendingTestcases.size());
+            lblStatus.setText("Đã thêm testcase. Tổng hiện tại: " + pendingTestcases.size());
         });
 
         btnRemoveTc.addActionListener(e -> {
@@ -930,14 +2189,14 @@ public class MainApp extends JFrame {
             pendingTestcases.remove(row);
             tcModel.removeRow(row);
             lblStatus.setForeground(YELLOW);
-            lblStatus.setText("🗑 Đã xóa testcase. Còn lại: " + pendingTestcases.size());
+            lblStatus.setText("Đã xóa testcase. Còn lại: " + pendingTestcases.size());
         });
 
         btnClearTc.addActionListener(e -> {
             pendingTestcases.clear();
             tcModel.setRowCount(0);
             lblStatus.setForeground(YELLOW);
-            lblStatus.setText("🧹 Đã xóa toàn bộ testcase tạm.");
+            lblStatus.setText("Đã xóa toàn bộ testcase tạm.");
         });
 
         btnAIGenTc.addActionListener(e -> {
@@ -955,7 +2214,7 @@ public class MainApp extends JFrame {
             if (count < 1 || count > 20) { showError("Số lượng phải từ 1 đến 20"); return; }
 
             lblStatus.setForeground(YELLOW);
-            lblStatus.setText("⏳ AI đang sinh testcase...");
+            lblStatus.setText("AI đang sinh testcase...");
             int finalCount = count;
             new Thread(() -> {
                 try {
@@ -1019,7 +2278,7 @@ public class MainApp extends JFrame {
                             }
                         }
                         lblStatus.setForeground(GREEN);
-                        lblStatus.setText("✅ AI sinh " + added + " testcase thành công! (Tổng: " + pendingTestcases.size() + ")");
+                        lblStatus.setText("AI sinh " + added + " testcase thành công! (Tổng: " + pendingTestcases.size() + ")");
                     });
                 } catch (Exception ex) {
                     SwingUtilities.invokeLater(() -> {
@@ -1027,7 +2286,7 @@ public class MainApp extends JFrame {
                         String msg = ex.getMessage();
                         if (msg == null) msg = ex.getClass().getSimpleName();
                         lblStatus.setForeground(RED);
-                        lblStatus.setText("❌ AI sinh testcase lỗi: " + msg);
+                        lblStatus.setText("AI sinh testcase lỗi: " + msg);
                     });
                     System.err.println("DEBUG: " + ex);
                     ex.printStackTrace();
@@ -1042,49 +2301,77 @@ public class MainApp extends JFrame {
     // TAB 3: KIỂM TRA ĐỘ MẠNH TESTCASE
     // ============================================================
     private JPanel buildStressPanel() {
-        JPanel panel = new JPanel(new BorderLayout(14, 14));
+        JPanel panel = new JPanel(new BorderLayout(0, 14));
         panel.setBackground(BG);
-        panel.setBorder(BorderFactory.createEmptyBorder(18, 22, 22, 22));
-
-        panel.add(pageHeader("Kiểm tra test case", "Kiểm tra độ mạnh của testcase"), BorderLayout.NORTH);
+        panel.setBorder(BorderFactory.createEmptyBorder(24, 24, 24, 24));
 
         // 3 code editors
         JTextArea taAC = makeCodeArea();
         taAC.setText("// Paste code AC (đúng) vào đây");
+        taAC.setRows(14);
         JTextArea taWA = makeCodeArea();
         taWA.setText("// Paste code WA (sai) vào đây");
+        taWA.setRows(14);
         JTextArea taTLE = makeCodeArea();
         taTLE.setText("// Paste code TLE (chậm) vào đây");
-
-        JTabbedPane codeTabs = new JTabbedPane();
-        styleTabs(codeTabs);
-        codeTabs.setBorder(BorderFactory.createEmptyBorder(0, 0, 0, 0));
-        codeTabs.addTab("  Code AC  ", darkScroll(taAC));
-        codeTabs.addTab("  Code WA  ", darkScroll(taWA));
-        codeTabs.addTab("  Code TLE  ", darkScroll(taTLE));
+        taTLE.setRows(14);
 
         // Config
-        JPanel configRow = new JPanel(new FlowLayout(FlowLayout.LEFT, 10, 2));
+        JPanel configRow = new JPanel(new FlowLayout(FlowLayout.LEFT, 20, 4));
         configRow.setOpaque(false);
         JTextField tfProbId = makeField("Problem ID");
-        tfProbId.setPreferredSize(new Dimension(110, 36));
+        tfProbId.setPreferredSize(new Dimension(150, 40));
         JTextField tfRuns = makeField("20");
-        tfRuns.setPreferredSize(new Dimension(70, 36));
+        tfRuns.setPreferredSize(new Dimension(105, 40));
         JComboBox<String> cbLang = new JComboBox<>(new String[]{"Java", "C++", "Python"});
         styleCombo(cbLang);
-        JButton btnRun = makeBtn("Chạy kiểm tra độ mạnh", GREEN);
-        configRow.add(makeLabel("Problem ID:")); configRow.add(tfProbId);
-        configRow.add(makeLabel("Số lần chạy:")); configRow.add(tfRuns);
-        configRow.add(cbLang); configRow.add(btnRun);
+        cbLang.setPreferredSize(new Dimension(130, 40));
+        JButton btnRun = makeBtn("Chạy kiểm tra độ mạnh", new Color(5, 150, 105));
+        btnRun.setPreferredSize(new Dimension(230, 40));
+        configRow.add(makeLabel("Problem ID:"));
+        configRow.add(tfProbId);
+        configRow.add(makeLabel("Số lần chạy:"));
+        configRow.add(tfRuns);
+        configRow.add(cbLang);
+        configRow.add(btnRun);
 
         // Result
         JTextArea taResult = makeCodeArea();
         taResult.setEditable(false);
+        taResult.setRows(7);
         final int[] resultVersion = {0};
-        codeTabs.addChangeListener(e -> {
+
+        CardLayout codeLayout = new CardLayout();
+        JPanel codeCards = new JPanel(codeLayout);
+        codeCards.setOpaque(false);
+        codeCards.add(darkScroll(taAC), "AC");
+        codeCards.add(darkScroll(taWA), "WA");
+        codeCards.add(darkScroll(taTLE), "TLE");
+
+        JButton btnAC = makeStressModeButton("Code AC");
+        JButton btnWA = makeStressModeButton("Code WA");
+        JButton btnTLE = makeStressModeButton("Code TLE");
+        JButton[] modeButtons = {btnAC, btnWA, btnTLE};
+        setStressModeActive(modeButtons, btnAC);
+        btnAC.addActionListener(e -> {
+            codeLayout.show(codeCards, "AC");
             resultVersion[0]++;
             taResult.setText("");
+            setStressModeActive(modeButtons, btnAC);
         });
+        btnWA.addActionListener(e -> {
+            codeLayout.show(codeCards, "WA");
+            resultVersion[0]++;
+            taResult.setText("");
+            setStressModeActive(modeButtons, btnWA);
+        });
+        btnTLE.addActionListener(e -> {
+            codeLayout.show(codeCards, "TLE");
+            resultVersion[0]++;
+            taResult.setText("");
+            setStressModeActive(modeButtons, btnTLE);
+        });
+
         panel.addComponentListener(new ComponentAdapter() {
             @Override
             public void componentHidden(ComponentEvent e) {
@@ -1093,16 +2380,41 @@ public class MainApp extends JFrame {
             }
         });
 
-        JSplitPane split = new JSplitPane(JSplitPane.VERTICAL_SPLIT,
-            codeTabs, card("Kết quả kiểm tra độ mạnh", darkScroll(taResult)));
-        split.setDividerLocation(350);
-        split.setBackground(BG);
-        split.setBorder(new RoundedBorder(BORDER, 8));
-        split.setDividerSize(7);
-        split.setResizeWeight(0.58);
+        JPanel editorCard = new SurfacePanel(new BorderLayout(0, 14), PANEL, BORDER, 8);
+        editorCard.setBorder(BorderFactory.createEmptyBorder(18, 18, 18, 18));
+        JPanel modeRow = new JPanel(new FlowLayout(FlowLayout.LEFT, 12, 0));
+        modeRow.setOpaque(false);
+        modeRow.add(btnAC);
+        modeRow.add(btnWA);
+        modeRow.add(btnTLE);
+        editorCard.add(modeRow, BorderLayout.NORTH);
+        editorCard.add(codeCards, BorderLayout.CENTER);
 
-        panel.add(split, BorderLayout.CENTER);
-        panel.add(card(null, configRow), BorderLayout.SOUTH);
+        JPanel resultCard = new SurfacePanel(new BorderLayout(0, 12), PANEL, BORDER, 8);
+        resultCard.setBorder(BorderFactory.createEmptyBorder(16, 18, 16, 18));
+        JLabel resultTitle = makeLabel("Kết quả kiểm tra độ mạnh");
+        resultTitle.setFont(new Font("Segoe UI", Font.BOLD, 15));
+        resultCard.add(resultTitle, BorderLayout.NORTH);
+        resultCard.add(darkScroll(taResult), BorderLayout.CENTER);
+
+        // Sử dụng JSplitPane để cho phép kéo co giãn
+        JSplitPane splitPane = new JSplitPane(JSplitPane.VERTICAL_SPLIT, editorCard, resultCard);
+        splitPane.setOpaque(false);
+        splitPane.setDividerLocation(380);
+        splitPane.setResizeWeight(0.6);
+        splitPane.setOneTouchExpandable(true);
+        splitPane.setBorder(null);
+        
+        // Set background cho divider
+        splitPane.setDividerSize(6);
+        UIManager.put("SplitPane.background", BG);
+
+        JPanel configCard = new SurfacePanel(new BorderLayout(), PANEL, BORDER, 8);
+        configCard.setBorder(BorderFactory.createEmptyBorder(14, 18, 14, 18));
+        configCard.add(configRow, BorderLayout.CENTER);
+
+        panel.add(splitPane, BorderLayout.CENTER);
+        panel.add(configCard, BorderLayout.SOUTH);
 
         // Kiểm tra độ mạnh testcase logic
         btnRun.addActionListener(e -> {
